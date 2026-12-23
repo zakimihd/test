@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="旅程">
+<title>7日間の旅程</title>
+<style>
+body{margin:auto;max-width:36rem;padding:1rem;background:#f1f6f4;color:#15372f;font:16px/1.5 system-ui}
+section,form{background:white;padding:1rem;margin-bottom:1rem;border-radius:1rem}
+h1,h2{margin:.2rem 0 .8rem;font-size:1.35rem}
+label{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.25rem;margin:.5rem 0}
+input,select,button{font:inherit;min-height:44px;box-sizing:border-box;padding:.4rem;border:1px solid #799b92;border-radius:.5rem;max-width:100%}
+input{width:10rem}
+input[type=checkbox]{width:28px}
+nav button{min-width:0;padding:.2rem}
+:focus-visible{outline:2px solid #0c65a5;outline-offset:3px}
+legend{font-weight:bold;margin-top:.35rem;overflow-wrap:anywhere}
+#actions{display:flex;gap:.5rem;margin:1rem 0}
+#summary{position:sticky;bottom:0;background:white;padding:.3rem 0 max(.3rem,env(safe-area-inset-bottom));border-top:1px solid #799b92}
+#summary button{width:100%}
+#week ol{padding-inline-start:1.3rem}
+#week li{overflow-wrap:anywhere}
+#week h3{font-size:1rem;margin-bottom:0}
+output,#summary p{margin:.2rem 0}
+nav{display:flex;gap:.25rem;margin-bottom:1rem}
+button{background:white;color:#155446;flex:1}
+button[type=submit],[aria-pressed=true]{background:#155446;color:white}
+output{display:block;font-weight:bold;color:#994113;margin:.7rem 0}
+small{display:block;overflow-wrap:anywhere}
+#quick {margin-top:1rem}
+#quick summary h2{display:inline}
+summary{min-height:44px;padding:.55rem 0;box-sizing:border-box}
+#today ol{list-style:none;padding:0;margin:0}
+#today li{padding:.45rem 0;border-top:1px solid #ccd9d5;overflow-wrap:anywhere}
+#today time{font-weight:bold;font-variant-numeric:tabular-nums}
+.warning{display:block;color:#994113;font-size:.9rem}
+#safety{border:3px solid #b00020;color:#b00020;font-weight:bold;padding:.6rem;border-radius:.5rem}
+#safety[hidden]{display:none}
+#today .days{display:flex;gap:.5rem;margin-top:.5rem}
+#quick-preview {overflow-wrap:anywhere}
+#quick-preview p {margin:.35rem 0}
+fieldset button{margin:.35rem .35rem .35rem 0}
+fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
+</style>
+<h1>7日間の旅程</h1>
+<section id="today" aria-labelledby="today-heading">
+<h2 id="today-heading"></h2>
+<p id="safety" class="warning" role="alert" hidden></p>
+<ol id="today-events"></ol>
+<div class="days"><button type="button" id="prev-day">前の日</button><button type="button" id="next-day">次の日</button></div>
+</section>
+<a id="switch" href="?mode=personal">本人用下書きへ（未保存の変更は破棄）</a>
+<p id="mode">架空データ ・ 日本時間 ・ 予約や決済なし</p>
+<p id="network" aria-live="polite" aria-atomic="true"></p>
+<button type="button" id="offline-check">オフラインの準備を確認</button>
+<small id="reference"></small>
+<details id="week"><summary>全7日程を一覧で見る</summary>
+<p><small>端末内の記録。予約の照合や自動更新は行いません。</small></p>
+<div id="week-days"></div></details>
+<details id="proximity"><summary>目的地までの近さを1回確認</summary>
+<p><small>入力した1か所との直線距離の目安です。このページは現在地を保存・送信しません。経路案内や到着判定は行いません。</small></p>
+<form id="proximity-form" autocomplete="off">
+<label>目的地の緯度<input id="proximity-lat" type="number" inputmode="decimal" step="any" min="-90" max="90" required></label>
+<label>目的地の経度<input id="proximity-lon" type="number" inputmode="decimal" step="any" min="-180" max="180" required></label>
+<button type="submit">現在地を1回だけ確認</button>
+</form>
+<p id="proximity-result" aria-live="polite">未測定。近さの確認には位置情報の許可が必要です。</p></details>
+<section id="quick" aria-labelledby="quick-heading" hidden><details>
+<summary><h2 id="quick-heading">急な予定変更</h2></summary>
+<p><small>現在表示中の日から予定を選択します。実際の予約は変更しません。</small></p>
+<form id="quick-form">
+<label>変更する予定<select id="quick-event"></select></label>
+<label>変更先の日付<select id="quick-date"></select></label>
+<label>変更後の開始<input id="quick-start" type="time" required></label>
+<label>変更後の終了<input id="quick-end" type="time" required></label>
+<label>翌日に終了<input id="quick-next-day" type="checkbox"></label>
+<label>変更先の場所<input id="quick-place" type="text" maxlength="160"></label>
+<label>変更後の見積（円）<input id="quick-cost" type="number" min="0" inputmode="numeric" required></label>
+<button type="submit">変更内容を確認</button>
+</form>
+<div id="quick-preview" hidden aria-live="polite">
+<p id="quick-diff"></p><p id="quick-budget"></p>
+<button type="button" id="quick-apply">この内容で反映</button>
+<button type="button" id="quick-cancel">反映せず戻る</button>
+</div>
+<button type="button" id="quick-undo" disabled>直前の保存を取り消す</button>
+<p id="quick-status" aria-live="polite"></p>
+</details></section>
+<form id="itinerary-form">
+<label>出発日<input id="start" type="date" required></label>
+<nav aria-label="日程"></nav>
+<h2 id="date"></h2>
+<button id="calendar-day" type="button">表示中の日をカレンダーファイルに保存</button>
+<small>予定名・日本時間の開始と終了だけを含みます。カレンダーには自動登録しません。</small>
+<small id="calendar-status" aria-live="polite"></small>
+<label>飲酒日（運転不可）<input type="checkbox" id="alcohol"></label>
+<label>飲酒開始<input type="time" id="drink-from"></label>
+<small>車を返却してから飲む日は、返却の予定を区分「車の返却」にし、飲酒開始をその終了より後にします。</small>
+<small>予約状況は端末内の記録です。個人情報や予約番号は入力しないでください。</small>
+<div id="events"></div>
+<details id="meal-guides"><summary>この日のグルメ・参考動画</summary>
+<p><small>確認担当が用意したJSONを読み込みます。同じ日・同じ予定名に表示します。場所が入力済みの予定では、JSONの eventPlace が予定の場所と同じ情報だけを表示します。場所のない旧ガイドは保存から消さず、場所未入力の予定では引き続き表示します。料金・再生回数は確認時点の記録で、自動更新や予約は行いません。読み込んだファイル自体はこの画面から保存しません。下のボタンで読み取った表示データだけを保存できます。</small></p>
+<label>グルメ情報のJSON<input id="meal-file" type="file" accept=".json,application/json"></label>
+<p><small>通常は一時表示のみです。保存する場合、このブラウザーに1件だけ残り、以前のグルメ情報を置き換えます。共有端末では保存しないでください。</small></p>
+<button id="meal-save" type="button" disabled>このブラウザーに保存</button>
+<button id="meal-forget" type="button">このブラウザーのグルメ情報を消す</button>
+<p id="meal-status" aria-live="polite"></p><div id="meal-cards"></div></details>
+<div id="actions"><button type="button" id="add">予定を追加</button><button type="button" id="sort">時刻順に整理</button></div>
+<p id="weather"></p>
+<h2>予算（2名税込・航空券除外）</h2>
+<small>土産 0円 ・ 予備費は総額に含みます。馬券は旅費と別枠で、総額・残額に含みません。未入力の予定は名前の後に金額（無料なら0）を入力</small>
+<div id="budget"></div>
+<details id="backup-controls"><summary>旅程のバックアップと復元</summary>
+<p>予約・出典を含む暗号化されていないファイルです。個人情報や予約番号を含めず、共有せずに安全な場所に保管してください。</p>
+<button type="button" id="backup">JSONを保存</button>
+<button type="button" id="readonly">閲覧用の旅程（HTML）を保存</button>
+<small>閲覧用は編集も復元もできない写しです。アプリを開けないときの控えとして「ファイル」に保存できます。</small>
+<label>ファイルから復元<input id="restore" type="file" accept=".json,application/json"></label></details>
+<div id="summary">
+<small id="parts"></small>
+<small id="readiness" aria-live="polite"></small>
+<output aria-live="polite"></output>
+<button type="submit">7日分を端末に保存</button>
+<p role="status"></p>
+</div>
+</form>
+<script type="module" src="./trip-ui.mjs"></script>
+<script type="module" src="./proximity-ui.mjs"></script>
+</html>
