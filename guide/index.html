@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-joU4kfMpfm7GAGJHA5pJLucGp+wfU3inWVhnoBALdGE=' 'sha256-oVA0idVxtvia5s4AQvV8vGyBIFGjoBLyNYeIBxhM92o=' 'sha256-qHb+gdzu6HY8FXWu9HJe2qPQFuA1btAx7P9NQLO4w0c='; connect-src https://www.jma.go.jp 'self'; worker-src 'self'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>ガイドット</title><meta name="apple-mobile-web-app-title" content="ガイドット"><style>:root{--g:#1f5a3c;--b:#6b4423;--bg:#faf6ee;--l:#d9ccb4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#2b2118;font:18px/1.6 -apple-system,"Hiragino Sans","Noto Sans CJK JP",sans-serif}
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-joU4kfMpfm7GAGJHA5pJLucGp+wfU3inWVhnoBALdGE=' 'sha256-oVA0idVxtvia5s4AQvV8vGyBIFGjoBLyNYeIBxhM92o=' 'sha256-uuo3L60XvL3NMsqBRe/Zqu32uf4DBGobDc0ufg1SY3w='; connect-src https://www.jma.go.jp 'self'; worker-src 'self'; img-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><title>ガイドット</title><meta name="apple-mobile-web-app-title" content="ガイドット"><style>:root{--g:#1f5a3c;--b:#6b4423;--bg:#faf6ee;--l:#d9ccb4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#2b2118;font:18px/1.6 -apple-system,"Hiragino Sans","Noto Sans CJK JP",sans-serif}
 main{max-width:640px;margin:auto;padding:14px}h1{font-size:23px;color:var(--g);margin:6px 0}h2{font-size:19px;color:var(--b);margin:24px 0 6px}p{margin:8px 0}
 button{font:inherit;font-weight:700;border:2px solid var(--g);background:#fff;color:var(--g);border-radius:14px;min-height:56px;padding:8px 12px;width:100%}button:disabled{opacity:.45}
 #go{background:var(--g);color:#fff;font-size:22px;min-height:76px}#go.on{background:#8a2f1c;border-color:#8a2f1c}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
@@ -89,18 +89,21 @@ root.Guide={dist,bearing,turn,maker,stations,forecast,unpack};
 </script><script>(function(){"use strict";
 const $=i=>document.getElementById(i),D=window.GD,K=window.Guide,g=K.maker(D.G,D.T,D.P,D.Q);
 const go=$("go"),st=$("st"),now=$("now"),bs=["again","more","wx","rest","hush"].map($);
-let on=false,watch=null,lock=null,lastSay=null,pos=null,wxArea="",wxBusy=false,queue=[],talking=false,talkAt=0,voiceOK=null,token=0;
+let cut=false,on=false,watch=null,lock=null,lastSay=null,pos=null,wxArea="",wxBusy=false,queue=[],talking=false,talkAt=0,voiceOK=null,token=0;
 const synth=window.speechSynthesis;
 function voice(){const v=(synth?synth.getVoices():[]).filter(x=>/^ja/i.test(x.lang));return v.find(x=>x.localService)||v[0]||null}
 function pump(){if(talking||!queue.length)return;const o=queue.shift();show(o);if(!synth||!window.SpeechSynthesisUtterance){voiceOK=false;return}
   const u=new SpeechSynthesisUtterance(o.text);u.lang="ja-JP";const v=voice();if(v)u.voice=v;u.rate=1;
   const mine=++token;talking=true;talkAt=Date.now();
   const end=ok=>{if(mine!==token)return;talking=false;if(ok!==null)voiceOK=ok;pump()};
-  u.onstart=()=>{if(mine===token){voiceOK=true;talkAt=Date.now()}};u.onend=()=>end(true);u.onerror=e=>{if(mine!==token)return;if(e.error!=="interrupted"&&e.error!=="canceled"){st.textContent="声が出せませんでした。「声の確認」を押してください。文字の案内は続きます。";end(false)}else end(null)};
-  window.__u=u;synth.speak(u);
-  setTimeout(()=>{if(mine===token&&talking&&!synth.speaking)end(voiceOK)},4000)}
+  let started=false;u.onstart=()=>{if(mine===token){started=true;voiceOK=true;talkAt=Date.now()}};u.onend=()=>end(true);u.onerror=e=>{if(mine!==token)return;if(e.error!=="interrupted"&&e.error!=="canceled"){st.textContent="声が出せませんでした。「声の確認」を押してください。文字の案内は続きます。";end(false)}else end(null)};
+  window.__u=u;
+  // iPhone では、止めた直後の声が消えたり、休止のまま残ったりすることがある
+  const go2=()=>{if(mine!==token)return;try{synth.resume&&synth.resume()}catch(e){}synth.speak(u)};if(cut){cut=false;setTimeout(go2,120)}else go2();
+  setTimeout(()=>{if(mine===token&&talking&&!synth.speaking){if(!started)mute();end(started?true:false)}},5000)}
+function mute(){now.insertBefore(Object.assign(document.createElement("p"),{className:"w",textContent:"声が出ていないようです。音量と消音スイッチを確かめて、「声の確認」を押してください。文字の案内は続きます。"}),now.firstChild)}
 function say(o,first){if(first){hush();queue=[o]}else{queue=queue.slice(-1);queue.push(o)}pump()}
-function hush(){token++;queue=[];talking=false;try{if(synth)synth.cancel()}catch(e){}}
+function hush(){token++;queue=[];talking=false;try{if(synth&&(synth.speaking||synth.pending)){synth.cancel();cut=true}}catch(e){}}
 function show(o){lastSay=o;now.replaceChildren();const h=document.createElement("h3");h.textContent=o.title;const p=document.createElement("p");p.textContent=o.text;now.append(h,p);
   if(o.src){const a=document.createElement("a");a.href=o.src;a.rel="noreferrer";a.textContent="出典";const s=document.createElement("small");s.append(a);now.append(s)}}
 async function wake(){try{if(on&&"wakeLock"in navigator&&!lock&&!document.hidden){const l=await navigator.wakeLock.request("screen");if(!on){l.release();return}lock=l;l.addEventListener("release",()=>{if(lock===l)lock=null})}}catch(e){}
