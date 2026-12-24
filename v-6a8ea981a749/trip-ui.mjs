@@ -18,6 +18,7 @@ if (personal) {
 let plan = personal ? personalDraft() : sample()
 let day = 0
 let cacheReady = false
+let updateReady = false
 const status = $('[role=status]')
 let history, revision = 0, previous = null, baseline, busy = false, pending
 let unreadableLegacy = false
@@ -146,7 +147,8 @@ function render() {
     button.setAttribute('aria-label', label)
   })
   $('#network').textContent = (navigator.onLine ? 'オンライン表示 ・ 外部情報は未確認' : 'オフライン ・ 保存情報を表示中') +
-    (cacheReady ? ' ・ この画面を端末に保存済み' : ' ・ オフライン起動は未確認')
+    (cacheReady ? ' ・ この画面を端末に保存済み' : ' ・ オフライン起動は未確認') +
+    (updateReady ? ' ・ 新しい版があります。旅程を保存してからアプリを完全に閉じ、開き直すと切り替わります' : '')
   const now = Date.now()
   $('#reference').textContent = '画面の表示時刻 ' + japanTime(now) + ' ・ 外部情報の更新時刻ではありません'
   document.querySelectorAll('.record').forEach((node, i) => {
@@ -492,7 +494,20 @@ $('#offline-check').onclick = () => {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => checkOffline())
   navigator.serviceWorker.register('./trip-worker.js', {scope:'./trip.html'})
-    .then(() => checkOffline())
+    .then(registration => {
+      const checkUpdate = () => {
+        updateReady = Boolean(registration.waiting && navigator.serviceWorker.controller)
+        render()
+      }
+      registration.addEventListener('updatefound', () =>
+        registration.installing?.addEventListener('statechange', checkUpdate))
+      // A home screen app is often resumed without a page load, which is when browsers look for updates.
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && navigator.onLine) registration.update().catch(() => {})
+      })
+      checkUpdate()
+      checkOffline()
+    })
     .catch(() => { cacheReady = false; render() })
 }
 
