@@ -15,7 +15,8 @@ export function eventSpan(e) {
   return end > start ? { start, end } : null
 }
 
-export const validate = (days, isPending = () => false) => {
+// Overlaps are reported apart from unreadable times: a stored record may contain them, a new edit may not.
+export const validate = (days, isPending = () => false, { overlaps = true } = {}) => {
   const errors = []
   if (!Array.isArray(days) || days.length !== 7) return ['7 days required']
   let carried = 0
@@ -24,7 +25,7 @@ export const validate = (days, isPending = () => false) => {
     for (const e of d.events ?? []) {
       const span = eventSpan(e)
       // An unfilled placeholder at 00:00 does not occupy the night before it.
-      if (!span || (!isPending(e) && span.start < end)) errors.push(`${i+1}: invalid or overlapping time`)
+      if (!span || (overlaps && !isPending(e) && span.start < end)) errors.push(`${i+1}: invalid or overlapping time`)
       if (!Number.isSafeInteger(e.cost) || e.cost < 0) errors.push(`${i+1}: invalid cost`)
       if (span && !isPending(e)) end = Math.max(end, span.end)
     }

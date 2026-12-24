@@ -1,6 +1,6 @@
-import { dayOverview, itineraryDate, isPendingEvent, itineraryReadiness, personalDraft, readBackup, validateStoredPlan, sample, summarize, forecast, budgetDetails, currentDay, recordLabel, japanTime, timeRange, drinkingLabel, safetyRefusal } from './trip.mjs'
+import { dayOverview, itineraryDate, isPendingEvent, itineraryReadiness, personalDraft, readBackup, validateStoredPlan, sample, summarize, forecast, budgetDetails, currentDay, recordLabel, japanTime, timeRange, drinkingLabel, safetyRefusal, overlapProblem } from './trip.mjs'
 import { previewItineraryChange } from './itinerary-change.mjs'
-import { openItineraryHistory } from './itinerary-history.mjs'
+import { keepCopy, openItineraryHistory, readCopy } from './itinerary-history.mjs'
 import { exportCalendarDay } from './trip-calendar.mjs'
 import { appendDestinationMap } from './trip-map.mjs'
 import { exportReadonlyPlan } from './trip-readonly.mjs'
@@ -21,33 +21,73 @@ let cacheReady = false
 let updateReady = false
 const status = $('[role=status]')
 let history, revision = 0, previous = null, baseline, busy = false, pending
-let unreadableLegacy = false
+// blank: nothing the owner saved could be read, so what is in memory must not pass for their record.
+let blank = false, rawRecord
 const quickStatus = $('#quick-status')
+let legacy, legacyRaw
 try {
-  const raw = localStorage.getItem(key)
-  if (raw) {
-    const saved = JSON.parse(raw)
+  legacyRaw = localStorage.getItem(key)
+  if (legacyRaw) {
+    const saved = JSON.parse(legacyRaw)
     if ((saved.personal ?? false) !== personal) throw Error()
-    validateStoredPlan(saved)
-    plan = saved
+    legacy = validateStoredPlan(saved)
+    plan = legacy
     status.textContent = '保存済みの旅程を復元しました'
   }
-} catch {
-  unreadableLegacy = true
-}
+} catch { /* reported below if nothing newer exists */ }
+let localCopy = null
+try { localCopy = readCopy(localStorage, key) } catch { /* storage unavailable */ }
 
+function showProblem(text) {
+  $('#storage-text').textContent = text
+  $('#storage-problem').hidden = false
+}
 try {
-  history = openItineraryHistory(globalThis.indexedDB, key, plan)
+  history = openItineraryHistory(globalThis.indexedDB, key, localCopy?.plan ?? plan)
   const saved = await history.read()
-  if (Boolean(saved.plan.personal) !== personal || (unreadableLegacy && saved.revision === 0)) throw Error()
+  if (Boolean(saved.plan.personal) !== personal) throw Error()
+  if (!saved.revision && legacyRaw && !legacy && !localCopy) {
+    rawRecord = legacyRaw
+    throw Error()
+  }
   ;({ revision, previous, plan } = saved)
-  if (revision) status.textContent = '保存済みの旅程を復元しました'
+  if (revision) {
+    status.textContent = '保存済みの旅程を復元しました'
+    try { keepCopy(localStorage, key, saved) } catch { /* storage unavailable */ }
+  } else if (localCopy) {
+    // The database was emptied. The copy is newer than anything an old version left behind.
+    status.textContent = '未保存'
+    showProblem('保存した旅程が見つからないため、' + japanTime(localCopy.savedAt) +
+      ' に保存した控えを表示しています。内容を確認し、「7日分を端末に保存」を押してください。')
+    $('#storage-retry').hidden = true
+  }
   $('#quick').hidden = false
-} catch {
-  history = null
+} catch (error) {
+  if (rawRecord === undefined && !error.unanswered) rawRecord = await history?.readRaw().catch(() => undefined)
+  const fallback = localCopy?.plan ?? legacy
+  blank = !fallback
+  if (fallback) plan = fallback
+  const kept = rawRecord === undefined ? '' : '記録は消えていません。元の記録を書き出し、控えの JSON があれば復元してください。'
+  showProblem((rawRecord === undefined ? '端末の保存場所を開けません。' : '保存された旅程を読み取れません。') + kept +
+    (localCopy ? japanTime(localCopy.savedAt) + ' に保存した内容を表示しています。変更は保存できません。' :
+      legacy ? '以前の版の旅程を表示しています。最新ではない可能性があります。変更は保存できません。' :
+        '保存済みの旅程があるかどうかも、この画面では確認できません。新しい旅程は入力しないでください。'))
+  $('#export-raw').hidden = $('#rescue-row').hidden = rawRecord === undefined
   $('#itinerary-form [type=submit]').disabled = true
-  status.textContent = unreadableLegacy ? '以前の旅程を読めないため、初期値では上書きしません' :
+  status.textContent = legacyRaw && !legacy && blank ? '以前の旅程を読めないため、初期値では上書きしません' :
     '端末保存を開けません。旅程は閲覧と書き出しのみできます'
+  if (blank) {
+    for (const id of ['#backup', '#readonly', '#calendar-day', '#restore']) $(id).disabled = true
+    if (personal) for (const id of ['#today', '#week', '#itinerary-form']) $(id).hidden = true
+  }
+  if (rawRecord === undefined) history = null
+}
+// Read-only while the record cannot be saved: days and exports work, fields do not.
+let readOnly = !$('#storage-problem').hidden && $('#itinerary-form [type=submit]').disabled
+function lockFields() {
+  if (!readOnly) return
+  for (const area of ['#events', '#budget']) for (const node of $(area).querySelectorAll('input,select,button')) node.disabled = true
+  for (const id of ['#start', '#alcohol', '#drink-from', '#add', '#sort']) $(id).disabled = true
 }
 baseline = JSON.stringify(plan)
 
@@ -132,10 +172,10 @@ $('#next-day').onclick = () => select(day + 1)
 $('#date').tabIndex = -1
 $('#alcohol').addEventListener('change', () => { $('#drink-from').disabled = !$('#alcohol').checked })
 
-function showSafety(refusal) {
-  const text = refusal ? '安全上の問題：' + refusal : ''
+function showSafety(refusal, overlap = '') {
+  const text = [refusal && '安全上の問題：' + refusal, overlap && '時刻の問題：' + overlap].filter(Boolean).join(' ／ ')
   if ($('#safety').textContent !== text) $('#safety').textContent = text
-  $('#safety').hidden = !refusal
+  $('#safety').hidden = !text
 }
 
 function render() {
@@ -157,8 +197,8 @@ function render() {
   $('#weather').textContent = ''
   try {
     const { total, remaining, booked, estimated, reserve, betting } = budgetDetails(plan, { stored:true })
-    const refusal = safetyRefusal(plan)
-    showSafety(refusal)
+    const refusal = safetyRefusal(plan), overlap = overlapProblem(plan)
+    showSafety(refusal, overlap)
     const {incompleteDays, uncheckedEstimates} = itineraryReadiness(plan)
     $('#readiness').textContent = incompleteDays.length ?
       '未入力の日：' + incompleteDays.join('・') + '日目。この残額は暫定です。' :
@@ -181,9 +221,9 @@ function render() {
         (p.issuedAt ? ' ・ 発表 ' + p.issuedAt + ' ・ 対象 ' + p.validFrom + ' ～ ' + p.validUntil : '')
       $('#weather').append(detail)
     }
-    $('output').textContent = (refusal ? refusal + ' ・ ' : '') + '総額 ' + total.toLocaleString('ja-JP') + '円 ・ ' +
+    $('output').textContent = [refusal, overlap].filter(Boolean).map(text => text + ' ・ ').join('') + '総額 ' + total.toLocaleString('ja-JP') + '円 ・ ' +
       (remaining < 0 ? '超過 ' : '残額 ') + Math.abs(remaining).toLocaleString('ja-JP') + '円'
-    return !refusal
+    return !refusal && !overlap
   } catch (error) {
     showSafety('')
     $('#parts').textContent = ''
@@ -198,14 +238,14 @@ function bind(input, obj, prop) {
   if (input.type === 'checkbox') input.checked = Boolean(obj[prop])
   else input.value = obj[prop] ?? ''
   input.oninput = () => {
-    const wasPending = obj.id && isPendingEvent(obj)
     obj[prop] = input.type === 'checkbox' ? input.checked :
       input.type === 'number' ? input.valueAsNumber : input.value
     if (obj === plan && prop === 'start') {
       for (const d of plan.days) for (const e of d.events) delete e.checkedAt
     } else if (obj.id) {
       delete obj.checkedAt
-      if (wasPending) obj.pending = !(prop === 'cost' && obj.name.trim() && obj.name !== '未入力' && Number.isFinite(obj.cost))
+      // Any entry makes a blank row a real event, whatever is filled in first.
+      if ('pending' in obj) obj.pending = isPendingEvent({ ...obj, pending:true })
     }
     status.textContent = '未保存'
     render()
@@ -294,6 +334,7 @@ function select(i) {
     $('#events').append(group)
   }
   Array.from($('nav').children).forEach((b, j) => b.setAttribute('aria-pressed', i === j))
+  lockFields()
   render()
   refreshQuick()
 }
@@ -302,6 +343,7 @@ function bindPlan() {
   $('#budget').replaceChildren()
   for (const [prop, name] of Object.entries({limit:'上限', reserve:'予備費', tickets:'馬券（旅費外）'}))
     field($('#budget'), name, plan, prop)
+  lockFields()
 }
 bindPlan()
 plan.days.forEach((_, i) => {
@@ -333,7 +375,7 @@ $('#switch').onclick = event => {
 }
 addEventListener('beforeunload', event => { if (dirty()) event.preventDefault() })
 function refreshQuick() {
-  if (!history) return
+  if (!history || readOnly) return
   const options = $('#quick-event')
   options.replaceChildren()
   for (const event of plan.days[day].events) {
@@ -366,6 +408,8 @@ function fillQuick() {
 function install(saved, nextDay = day) {
   ;({ revision, previous, plan } = saved)
   baseline = JSON.stringify(plan)
+  try { keepCopy(localStorage, key, saved) } catch { /* storage unavailable */ }
+  $('#storage-problem').hidden = true
   bindPlan()
   select(nextDay)
 }
@@ -373,6 +417,7 @@ async function withSave(action, report) {
   if (busy || !history) return
   busy = true
   $('#itinerary-form').inert = $('#quick').inert = true
+  report.textContent = '端末に保存しています…'
   try { await action() }
   catch (error) { report.textContent = error.message || '端末に保存できませんでした' }
   finally {
@@ -445,7 +490,7 @@ $('#quick-undo').onclick = () => {
 }
 $('#itinerary-form').onsubmit = event => {
   event.preventDefault()
-  if (!render() || !history) return
+  if (!render() || !history || readOnly) return
   return withSave(async () => {
     install(await history.replace(revision, plan, true))
     status.textContent = '端末に保存しました'
@@ -532,8 +577,9 @@ $('#calendar-day').onclick = () => {
 
 // A driving refusal never blocks a copy of the record; the copy itself carries or repeats it.
 const exportNote = () => {
-  const refusal = safetyRefusal(plan)
-  if (refusal) status.textContent = '書き出しました。安全上の問題が残っています：' + refusal
+  const refusal = safetyRefusal(plan), overlap = overlapProblem(plan)
+  if (refusal || overlap) status.textContent = '書き出しました。' +
+    [refusal && '安全上の問題が残っています：' + refusal, overlap && '時刻の問題が残っています：' + overlap].filter(Boolean).join(' ／ ')
 }
 $('#backup').onclick = () => {
   render()
@@ -561,26 +607,47 @@ $('#readonly').onclick = () => {
     exportNote()
   } catch { status.textContent = '閲覧用の旅程を作成できません' }
 }
-$('#restore').onchange = async event => {
+$('#storage-retry').onclick = () => location.reload()
+$('#export-raw').onclick = () => {
+  const link = document.createElement('a')
+  // Not a normal backup: the wrapper keeps the unreadable record exactly as stored.
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ unreadable:true, key, record:rawRecord })], {type:'application/json'}))
+  link.download = 'unreadable-' + (personal ? 'personal' : 'trip') + '.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+}
+$('#restore').onchange = $('#rescue').onchange = async event => {
   const file = event.target.files[0]
   event.target.value = ''
   if (!file) return
+  const report = event.target.id === 'rescue' ? $('#storage-text') : status
   try {
     if (file.size > 1048576) throw Error()
     const restored = readBackup(await file.text())
     if ((restored.personal ?? false) !== personal) throw Error('このファイルは別のモードのバックアップです')
     if (!history) throw Error('端末に保存できません')
     const { total, remaining } = summarize(restored, { stored:true })
-    const refusal = safetyRefusal(restored)
-    if (!confirm((refusal ? '【安全上の問題】' + refusal + '\n\n' : '') + restored.start + 'から7日分、合計' + total +
+    const refusal = safetyRefusal(restored), overlap = overlapProblem(restored)
+    if (!confirm((refusal ? '【安全上の問題】' + refusal + '\n\n' : '') +
+        (overlap ? '【時刻の問題】' + overlap + '\n\n' : '') + restored.start + 'から7日分、合計' + total +
         '円' + (remaining < 0 ? '（予算を' + -remaining + '円超過）' : '') + 'で端末の旅程と未保存の変更を置き換えますか？')) return
     await withSave(async () => {
-      install(await history.replace(revision, restored, true, { restore:true }))
+      const rescued = readOnly && legacyRaw !== rawRecord
+      const saved = rescued ? await history.rescue(restored, true) :
+        await history.replace(revision, restored, true, { restore:true })
+      if (readOnly) {
+        // Start over from the restored record rather than unlock this page piece by piece.
+        keepCopy(localStorage, key, saved)
+        baseline = JSON.stringify(plan)
+        location.reload()
+        return
+      }
+      install(saved)
       status.textContent = 'バックアップから端末に復元しました' +
-        (refusal ? '。安全上の問題が残っています：' + refusal : '')
-    }, status)
+        (refusal ? '。安全上の問題が残っています：' + refusal : '') + (overlap ? '。時刻の問題が残っています：' + overlap : '')
+    }, report)
   } catch (error) {
-    status.textContent = /別のモード|取り消しを確認/.test(error.message) ? error.message :
+    report.textContent = /別のモード|取り消しを確認/.test(error.message) ? error.message :
       '復元できません。ファイル形式・内容・端末容量を確認してください'
   }
 }

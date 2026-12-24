@@ -36,7 +36,7 @@ summary{min-height:44px;padding:.55rem 0;box-sizing:border-box}
 #today time{font-weight:bold;font-variant-numeric:tabular-nums}
 .warning{display:block;color:#994113;font-size:.9rem}
 #safety{border:3px solid #b00020;color:#b00020;font-weight:bold;padding:.6rem;border-radius:.5rem}
-#safety[hidden]{display:none}
+[hidden]{display:none!important}
 #today .days{display:flex;gap:.5rem;margin-top:.5rem}
 #quick-preview {overflow-wrap:anywhere}
 #quick-preview p {margin:.35rem 0}
@@ -44,8 +44,14 @@ fieldset button{margin:.35rem .35rem .35rem 0}
 fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 </style>
 <h1>7日間の旅程</h1>
+<section id="storage-problem" role="alert" hidden>
+<p class="warning"><strong id="storage-text"></strong></p>
+<button type="button" id="storage-retry">もう一度読み込む</button>
+<button type="button" id="export-raw" hidden>保存されている元の記録を書き出す</button>
+<label id="rescue-row" hidden>控えの JSON から復元<input id="rescue" type="file" accept=".json,application/json"></label>
+</section>
 <section id="today" aria-labelledby="today-heading">
-<h2 id="today-heading"></h2>
+<h2 id="today-heading">旅程を読み込んでいます…</h2>
 <p id="safety" class="warning" role="alert" hidden></p>
 <ol id="today-events"></ol>
 <div class="days"><button type="button" id="prev-day">前の日</button><button type="button" id="next-day">次の日</button></div>
@@ -109,7 +115,7 @@ fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 <div id="actions"><button type="button" id="add">予定を追加</button><button type="button" id="sort">時刻順に整理</button></div>
 <p id="weather"></p>
 <h2>予算（2名税込・航空券除外）</h2>
-<small>土産 0円 ・ 予備費は総額に含みます。馬券は旅費と別枠で、総額・残額に含みません。未入力の予定は名前の後に金額（無料なら0）を入力</small>
+<small>土産 0円 ・ 予備費は総額に含みます。馬券は旅費と別枠で、総額・残額に含みません。予定の金額は、無料や不明なら0のままで構いません</small>
 <div id="budget"></div>
 <details id="backup-controls"><summary>旅程のバックアップと復元</summary>
 <p>予約・出典を含む暗号化されていないファイルです。個人情報や予約番号を含めず、共有せずに安全な場所に保管してください。</p>
@@ -125,6 +131,6 @@ fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 <p role="status"></p>
 </div>
 </form>
-<script type="module" src="./v-6a8ea981a749/trip-ui.mjs"></script>
-<script type="module" src="./v-6a8ea981a749/proximity-ui.mjs"></script>
+<script type="module" src="./v-5644bdbad9d4/trip-ui.mjs"></script>
+<script type="module" src="./v-5644bdbad9d4/proximity-ui.mjs"></script>
 </html>

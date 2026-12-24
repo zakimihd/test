@@ -8,8 +8,16 @@ export function safetyRefusal(plan) {
   return conflict ? conflict.day + '日目' + conflict.message : ''
 }
 
-// `stored` skips the driving refusal so the owner's only record can always be read,
-// exported and restored. Callers that skip it must show safetyRefusal() instead.
+const timeError = error => error.split(':')[0] + '日目の時刻の順序と重複を確認してください（日をまたぐ予定は「翌日に終了」を選択）'
+
+// '' or the first day whose times overlap.
+export function overlapProblem(plan) {
+  const errors = validate(plan.days, isPendingEvent)
+  return errors.length ? timeError(errors[0]) : ''
+}
+
+// `stored` skips the driving refusal and overlaps so the owner's only record can always be read,
+// exported and restored. Callers that skip them must show safetyRefusal() and overlapProblem() instead.
 export function budgetDetails(plan, { stored = false } = {}) {
   const { days, limit, reserve, tickets } = plan
   if (![limit, reserve, tickets].every(money) || !Array.isArray(days) ||
@@ -29,8 +37,8 @@ export function budgetDetails(plan, { stored = false } = {}) {
       if (!prior || e.booked) costs.set(e.id, e)
     }
   }
-  const errors = validate(days, isPendingEvent)
-  if (errors.length) throw Error(errors[0].split(':')[0] + '日目の時刻の順序と重複を確認してください（日をまたぐ予定は「翌日に終了」を選択）')
+  const errors = validate(days, isPendingEvent, { overlaps:!stored })
+  if (errors.length) throw Error(timeError(errors[0]))
   const refusal = stored ? '' : safetyRefusal(plan)
   if (refusal) throw Error(refusal)
   let booked = 0
@@ -45,8 +53,14 @@ export function budgetDetails(plan, { stored = false } = {}) {
 }
 
 // The numeric balance is not money available to spend if days are unfilled.
+// `pending` alone is not trusted: earlier versions left it on events the owner had filled in, which hid them.
 export function isPendingEvent(event) {
-  return event.pending ?? (/^draft[1-6]$/.test(event.id) && event.name === '未入力' && event.cost === 0)
+  return Boolean(event.pending ?? /^draft[1-6]$/.test(event.id)) && isUntouched(event)
+}
+function isUntouched(e) {
+  return ['', '未入力'].includes(String(e.name ?? '').trim()) && e.start === '00:00' && e.end === '00:01' &&
+    !e.cost && !e.booked && !e.endsNextDay && !e.needsReservation && !e.hoursUnconfirmed &&
+    !e.place?.trim() && !e.source?.trim() && (e.mode ?? 'other') === 'other'
 }
 
 export function itineraryDate(start, offset) {
@@ -63,10 +77,11 @@ export const drinkingLabel = day => !day.alcohol ? '' :
 
 export const timeRange = e => e.start + '〜' + (e.endsNextDay ? '翌' : '') + e.end
 
-function eventWarnings(event, previousDay) {
+function eventWarnings(event, previousDay, now) {
   return [
     ...(event.needsReservation && !event.booked ? ['予約が必要・未予約'] : []),
     ...(event.hoursUnconfirmed ? ['営業日未確認'] : []),
+    ...(checkedInFuture(event, now) ? ['確認した時刻が未来です。端末の時計を確認し、記録し直してください'] : []),
     ...(previousDay?.alcohol && ['drive','car-return'].includes(event.mode) ?
       ['前日に飲酒予定。酒気が残っていれば運転しない'] : [])
   ]
@@ -83,7 +98,7 @@ export function dayOverview(plan, now = Date.now()) {
       .map(e => ({
         start: e.start, end: e.end, name: e.name,
         ...(e.endsNextDay ? { endsNextDay:true } : {}),
-        ...(!isPendingEvent(e) && eventWarnings(e, previousDay).length ? { warnings:eventWarnings(e, previousDay) } : {}),
+        ...(!isPendingEvent(e) && eventWarnings(e, previousDay, now).length ? { warnings:eventWarnings(e, previousDay, now) } : {}),
         ...(typeof e.place === 'string' && e.place ? { place:e.place } : {}),
         state: isPendingEvent(e) ? '未入力' : e.booked ? '予約済み（手入力）' :
           recordLabel(e, now).startsWith('手動確認 ') ? '見積確認済み' : '未確認'
@@ -137,14 +152,19 @@ export function sample() {
   }
 }
 
+const validInstant = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
+  new Date(value).toISOString() === value
+// A clock set back, or a record from a device running ahead. It marks the event, never the whole plan.
+const checkedInFuture = (event, now) => validInstant(event.checkedAt) && Date.parse(event.checkedAt) > now
+
 // Never derive a confirmation from the current clock, trip date or booking flag.
 export function recordLabel(event, now = Date.now()) {
   const { source, checkedAt } = event
   if (typeof source !== 'string' || !source.trim() || !checkedAt)
     return '確認日時未取得 ・ 暫定'
+  if (!validInstant(checkedAt)) return '確認日時不正 ・ 要再確認'
   const time = Date.parse(checkedAt)
-  if (!Number.isFinite(time) || new Date(time).toISOString() !== checkedAt || time > now)
-    return '確認日時不正 ・ 要再確認'
+  if (time > now) return '確認日時が未来 ・ 要確認'
   return '手動確認 ' + japanTime(time) + ' ・ ' + source.trim()
 }
 
@@ -177,7 +197,7 @@ export function validateStoredPlan(plan) {
           ('mealGuidePlaceRequired' in e && typeof e.mealGuidePlaceRequired !== 'boolean') ||
           ('source' in e && typeof e.source !== 'string') ||
           ('place' in e && typeof e.place !== 'string') ||
-          ('checkedAt' in e && !recordLabel(e).startsWith('手動確認 ')))
+          ('checkedAt' in e && !(validInstant(e.checkedAt) && e.source?.trim())))
         throw Error('予定が不正です')
     }
   })
