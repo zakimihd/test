@@ -35,8 +35,9 @@ function openDatabase(api, wait) {
 
 // The last plan known to be saved, shown read-only when the database cannot be read.
 const copyKey = key => key + '.copy'
-export function keepCopy(storage, key, { revision, plan }, now = Date.now()) {
-  if (!revision) return
+export function keepCopy(storage, key, { revision, plan }, { now = Date.now(), force = false } = {}) {
+  // A slower tab must not put back an earlier plan. `force` is for a database that really started over.
+  if (!revision || (!force && readCopy(storage, key)?.revision > revision)) return
   try {
     storage.setItem(copyKey(key), JSON.stringify({ version:1, savedAt:now, revision, plan }))
   } catch {
@@ -51,10 +52,28 @@ export function readCopy(storage, key) {
   } catch { return null }
 }
 
+// Unsaved edits, valid or not, survive a closed page. They are never shown as saved.
+const draftKey = key => key + '.draft'
+export function keepDraft(storage, key, revision, plan, now = Date.now()) {
+  storage.setItem(draftKey(key), JSON.stringify({ version:1, savedAt:now, revision, plan }))
+}
+export const dropDraft = (storage, key) => storage.removeItem(draftKey(key))
+export function readDraft(storage, key) {
+  try {
+    const { version, savedAt, revision, plan } = JSON.parse(storage.getItem(draftKey(key)))
+    const shaped = version === 1 && Number.isFinite(savedAt) && plan?.days?.length === 7 && plan.days.every(day =>
+      Array.isArray(day?.events) && day.events.length && day.events.every(e => typeof e?.id === 'string' &&
+        ['name', 'start', 'end'].every(field => typeof e[field] === 'string')))
+    return shaped ? { savedAt, revision, plan } : null
+  } catch { return null }
+}
+
 // One IndexedDB transaction owns the revision check and write, even across tabs.
 export function openItineraryHistory(api, key, initialPlan, { wait = 6000 } = {}) {
   if (!api || typeof key !== 'string' || !key.trim()) throw Error('端末内の保存先を指定してください')
   const seed = seedState(initialPlan)
+  // A write whose answer never came: what it would have stored.
+  let unsettled = null
   async function transaction(mode, apply, inspect = null) {
     const db = await openDatabase(api, wait)
     try {
@@ -69,7 +88,8 @@ export function openItineraryHistory(api, key, initialPlan, { wait = 6000 } = {}
             tx.abort()
             reject(unanswered('端末の保存場所が応答しません。保存していません。もう一度試してください'))
           } catch {
-            reject(unanswered('保存できたか確認できません。もう一度「端末に保存」を押すと確認します'))
+            if (mode === 'readwrite' && result) unsettled = result
+            reject(Object.assign(unanswered('保存できたか確認できません。同じ操作をもう一度すると確認します'), { unknown:true }))
           }
         }, wait)
         req.onsuccess = () => {
@@ -98,6 +118,15 @@ export function openItineraryHistory(api, key, initialPlan, { wait = 6000 } = {}
   }
   return {
     read: () => transaction('readonly', () => null),
+    // After an unanswered write: the stored state if that write did go through, else null. Requests to the
+    // same store are served in order, so an answer here is final.
+    async settle() {
+      if (!unsettled) return null
+      const expected = unsettled
+      const state = await transaction('readonly', () => null)
+      unsettled = null
+      return state.revision === expected.revision && JSON.stringify(state.plan) === JSON.stringify(expected.plan) ? state : null
+    },
     // The stored record exactly as it is, for export when read() refuses it.
     readRaw: () => transaction('readonly', null, raw => raw),
     // Replace an unreadable record by a backup. The unreadable one stays under its own key.
@@ -129,7 +158,9 @@ export function openItineraryHistory(api, key, initialPlan, { wait = 6000 } = {}
         if (approved !== true) return null
         const next = validPlan(plan)
         // The same save again after an unanswered one that had in fact gone through.
-        if (state.revision === revision + 1 && JSON.stringify(state.plan) === JSON.stringify(next)) return null
+        // Nothing to write either when nothing changed: the undo step must stay the last real change.
+        const same = JSON.stringify(state.plan) === JSON.stringify(next)
+        if (same && state.revision && [revision, revision + 1].includes(state.revision)) return null
         guard(state, revision)
         const refusal = restore ? '' : safetyRefusal(next) || overlapProblem(next)
         if (refusal) throw Error(refusal)

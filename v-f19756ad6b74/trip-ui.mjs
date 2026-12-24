@@ -1,6 +1,6 @@
-import { dayOverview, itineraryDate, isPendingEvent, itineraryReadiness, personalDraft, readBackup, validateStoredPlan, sample, summarize, forecast, budgetDetails, currentDay, recordLabel, japanTime, timeRange, drinkingLabel, safetyRefusal, overlapProblem } from './trip.mjs'
+import { dayOverview, itineraryDate, isPendingEvent, itineraryReadiness, personalDraft, readBackup, validateStoredPlan, sample, summarize, forecast, budgetDetails, currentDay, tripDay, recordLabel, japanTime, timeRange, drinkingLabel, drinkingNote, drinkingAid, safetyRefusal, overlapProblem } from './trip.mjs'
 import { previewItineraryChange } from './itinerary-change.mjs'
-import { keepCopy, openItineraryHistory, readCopy } from './itinerary-history.mjs'
+import { dropDraft, keepCopy, keepDraft, openItineraryHistory, readCopy, readDraft } from './itinerary-history.mjs'
 import { exportCalendarDay } from './trip-calendar.mjs'
 import { appendDestinationMap } from './trip-map.mjs'
 import { exportReadonlyPlan } from './trip-readonly.mjs'
@@ -15,6 +15,7 @@ if (personal) {
   $("#switch").textContent = "架空の見本へ"
   $("#switch").href = "?mode=sample"
 }
+$('#drink-aid').textContent = '飲酒と運転の判定：' + drinkingAid
 let plan = personal ? personalDraft() : sample()
 let day = 0
 let cacheReady = false
@@ -23,6 +24,10 @@ const status = $('[role=status]')
 let history, revision = 0, previous = null, baseline, busy = false, pending
 // blank: nothing the owner saved could be read, so what is in memory must not pass for their record.
 let blank = false, rawRecord
+let startOver = false, unsettled = {}
+// The revision the edits on screen started from. When another save came after it, replacing that needs consent.
+let editedFrom = 0
+const mayBeOlder = 'これより新しい変更があるかもしれません。'
 const quickStatus = $('#quick-status')
 let legacy, legacyRaw
 try {
@@ -53,12 +58,19 @@ try {
   ;({ revision, previous, plan } = saved)
   if (revision) {
     status.textContent = '保存済みの旅程を復元しました'
-    try { keepCopy(localStorage, key, saved) } catch { /* storage unavailable */ }
+    // The copy was read first: if it is ahead, the database itself went back.
+    try { keepCopy(localStorage, key, saved, { force:localCopy?.revision > revision }) } catch { /* storage unavailable */ }
   } else if (localCopy) {
+    startOver = true
     // The database was emptied. The copy is newer than anything an old version left behind.
     status.textContent = '未保存'
     showProblem('保存した旅程が見つからないため、' + japanTime(localCopy.savedAt) +
-      ' に保存した控えを表示しています。内容を確認し、「7日分を端末に保存」を押してください。')
+      ' に保存した控えを表示しています。' + mayBeOlder + '内容を確認し、「7日分を端末に保存」を押してください。')
+    $('#storage-retry').hidden = true
+  } else if (legacy) {
+    status.textContent = '以前の版の保存済み旅程を表示しています'
+    showProblem('以前の版で保存した旅程（出発日 ' + legacy.start + '）を表示しています。保存した日時は記録がなく、' +
+      mayBeOlder + '内容が最新か確認してから「7日分を端末に保存」を押してください。')
     $('#storage-retry').hidden = true
   }
   $('#quick').hidden = false
@@ -69,8 +81,8 @@ try {
   if (fallback) plan = fallback
   const kept = rawRecord === undefined ? '' : '記録は消えていません。元の記録を書き出し、控えの JSON があれば復元してください。'
   showProblem((rawRecord === undefined ? '端末の保存場所を開けません。' : '保存された旅程を読み取れません。') + kept +
-    (localCopy ? japanTime(localCopy.savedAt) + ' に保存した内容を表示しています。変更は保存できません。' :
-      legacy ? '以前の版の旅程を表示しています。最新ではない可能性があります。変更は保存できません。' :
+    (localCopy ? japanTime(localCopy.savedAt) + ' に保存した内容を表示しています。' + mayBeOlder + '変更は保存できません。' :
+      legacy ? '以前の版の旅程（出発日 ' + legacy.start + '）を表示しています。' + mayBeOlder + '変更は保存できません。' :
         '保存済みの旅程があるかどうかも、この画面では確認できません。新しい旅程は入力しないでください。'))
   $('#export-raw').hidden = $('#rescue-row').hidden = rawRecord === undefined
   $('#itinerary-form [type=submit]').disabled = true
@@ -87,7 +99,7 @@ let readOnly = !$('#storage-problem').hidden && $('#itinerary-form [type=submit]
 function lockFields() {
   if (!readOnly) return
   for (const area of ['#events', '#budget']) for (const node of $(area).querySelectorAll('input,select,button')) node.disabled = true
-  for (const id of ['#start', '#alcohol', '#drink-from', '#add', '#sort']) $(id).disabled = true
+  for (const id of ['#start', '#alcohol', '#drink-from', '#drink-until', '#add', '#sort']) $(id).disabled = true
 }
 baseline = JSON.stringify(plan)
 
@@ -141,6 +153,7 @@ week.ontoggle = renderWeek
 function renderToday() {
   const list = $('#today-events')
   list.replaceChildren()
+  $('#today-note').textContent = $('#drink-note').textContent = drinkingNote(plan.days[day])
   $('#prev-day').disabled = day === 0
   $('#next-day').disabled = day === 6
   try {
@@ -170,7 +183,7 @@ function renderToday() {
 $('#prev-day').onclick = () => select(day - 1)
 $('#next-day').onclick = () => select(day + 1)
 $('#date').tabIndex = -1
-$('#alcohol').addEventListener('change', () => { $('#drink-from').disabled = !$('#alcohol').checked })
+$('#alcohol').addEventListener('change', () => { $('#drink-from').disabled = $('#drink-until').disabled = !$('#alcohol').checked })
 
 function showSafety(refusal, overlap = '') {
   const text = [refusal && '安全上の問題：' + refusal, overlap && '時刻の問題：' + overlap].filter(Boolean).join(' ／ ')
@@ -179,6 +192,8 @@ function showSafety(refusal, overlap = '') {
 }
 
 function render() {
+  $('#fix-day').hidden = true
+  noteDraft()
   renderWeek()
   renderToday()
   Array.from($('nav').children).forEach((button, i) => {
@@ -264,15 +279,37 @@ function field(parent, name, obj, prop, type = 'number') {
   label.append(name, input)
   parent.append(label)
 }
+// The page follows today until another day is chosen, and again after a long time in the background.
+let following = true, hiddenAt = 0
+function followToday() {
+  const today = tripDay(plan.start)
+  if (!following || busy || today < 0 || today === day || document.activeElement?.matches('input,select')) return
+  select(today)
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    hiddenAt = Date.now()
+    flushDraft()
+    return
+  }
+  if (hiddenAt && Date.now() - hiddenAt > 4 * 3600000) {
+    following = true
+  }
+  if (following && ![-1, day].includes(tripDay(plan.start))) document.activeElement?.blur()
+  followToday()
+  render()
+})
 function select(i) {
   day = i
+  following = [i, -1].includes(tripDay(plan.start))
   $('#calendar-status').textContent = ''
   $('#date').textContent = (i+1) + '日目'
   $('#events').replaceChildren()
   const { events } = plan.days[i]
   bind($('#alcohol'), plan.days[i], 'alcohol')
   bind($('#drink-from'), plan.days[i], 'drinkFrom')
-  $('#drink-from').disabled = !plan.days[i].alcohol
+  bind($('#drink-until'), plan.days[i], 'drinkUntil')
+  $('#drink-from').disabled = $('#drink-until').disabled = !plan.days[i].alcohol
   for (const [index, e] of events.entries()) {
     const group = document.createElement('fieldset')
     const legend = document.createElement('legend')
@@ -283,13 +320,25 @@ function select(i) {
     field(group, '終了', e, 'end', 'time')
     field(group, '翌日に終了', e, 'endsNextDay', 'checkbox')
     const mode = document.createElement('select')
-    for (const [value, label] of Object.entries({other:'その他', transit:'公共交通', drive:'運転', 'car-return':'車の返却', flight:'航空券（除外）'}))
+    for (const [value, label] of Object.entries({other:'その他', stay:'宿泊', party:'飲酒・宴会', transit:'公共交通', drive:'運転', 'car-return':'車の返却', flight:'航空券（除外）'}))
       mode.add(new Option(label, value))
     const transport = document.createElement('label')
     transport.append('区分', mode)
     group.append(transport)
     bind(mode, e, 'mode')
-    mode.value = e.mode ?? 'other'
+    mode.value = e.drinking ? 'party' : e.lodging ? 'stay' : e.mode ?? 'other'
+    // Stored beside the mode: earlier versions refuse a mode they do not know, but ignore this mark.
+    const edited = mode.oninput
+    mode.oninput = () => {
+      delete e.lodging
+      delete e.drinking
+      if (mode.value === 'stay') e.lodging = true
+      if (mode.value === 'party') e.drinking = true
+      edited()
+      if (!['stay','party'].includes(e.mode)) return
+      e.mode = 'other'
+      render()
+    }
     field(group, '場所（任意）', e, 'place', 'text')
     const place = group.lastChild.querySelector('input')
     place.maxLength = 160
@@ -370,8 +419,29 @@ $('#sort').onclick = () => {
   select(day)
 }
 const dirty = () => JSON.stringify(plan) !== baseline
+let draftTimer
+function noteDraft() {
+  if (readOnly || baseline === undefined || draftTimer) return
+  draftTimer = setTimeout(flushDraft, 400)
+}
+let keptDraft = ''
+function flushDraft() {
+  clearTimeout(draftTimer)
+  draftTimer = undefined
+  // An older draft that is still on offer is not replaced before the owner decides or edits.
+  if (readOnly || busy) return
+  const now = dirty() ? editedFrom + JSON.stringify(plan) : ''
+  if (now === keptDraft) return
+  try {
+    if (now) keepDraft(localStorage, key, editedFrom, plan)
+    else dropDraft(localStorage, key)
+    keptDraft = now
+  } catch { /* no room: the edits stay on screen only */ }
+}
+addEventListener('pagehide', flushDraft)
 $('#switch').onclick = event => {
   if (dirty() && !confirm('未保存の変更を破棄して切り替えますか？')) event.preventDefault()
+  else discardDraft()
 }
 addEventListener('beforeunload', event => { if (dirty()) event.preventDefault() })
 function refreshQuick() {
@@ -391,7 +461,8 @@ function refreshQuick() {
   }
   fillQuick()
   $('#quick-form button').disabled = !options.value
-  $('#quick-undo').disabled = !previous
+  // Earlier versions could store the same plan as its own undo step.
+  $('#quick-undo').disabled = !previous || JSON.stringify(previous) === baseline
 }
 function closePreview() {
   pending = undefined
@@ -405,21 +476,90 @@ function fillQuick() {
   $('#quick-next-day').checked = event?.endsNextDay === true
   if ($('#quick-date').options[day]) $('#quick-date').selectedIndex = day
 }
+function discardDraft() {
+  try { dropDraft(localStorage, key) } catch { /* storage unavailable */ }
+  baseline = JSON.stringify(plan)
+  keptDraft = ''
+}
+$('#draft-drop').onclick = () => {
+  if (!confirm('未保存の編集を捨てて、保存済みの旅程に戻しますか？')) return
+  discardDraft()
+  location.reload()
+}
+function openDraft(draft) {
+  plan = draft.plan
+  editedFrom = draft.revision
+  bindPlan()
+  select(currentDay(plan.start))
+  status.textContent = '未保存'
+  $('#draft-text').textContent = japanTime(draft.savedAt) + ' の未保存の編集を表示しています。まだ保存されていません。'
+  $('#draft-open').hidden = true
+  $('#draft-notice').hidden = false
+}
+function offerDraft() {
+  let draft = null
+  try { draft = readOnly ? null : readDraft(localStorage, key) } catch { /* storage unavailable */ }
+  if (!draft || JSON.stringify(draft.plan) === baseline) return
+  if (draft.revision === revision) return openDraft(draft)
+  $('#draft-text').textContent = japanTime(draft.savedAt) +
+    ' の未保存の編集があります。その後に別の保存があったため、今は保存済みの旅程を表示しています。'
+  $('#draft-open').hidden = $('#draft-notice').hidden = false
+  $('#draft-open').onclick = () => openDraft(draft)
+}
+$('#fix-day').onclick = () => {
+  select(Number($('#fix-day').value))
+  $('#date').scrollIntoView({block:'start'})
+  $('#date').focus()
+}
 function install(saved, nextDay = day) {
   ;({ revision, previous, plan } = saved)
   baseline = JSON.stringify(plan)
-  try { keepCopy(localStorage, key, saved) } catch { /* storage unavailable */ }
-  $('#storage-problem').hidden = true
+  editedFrom = revision
+  try { keepCopy(localStorage, key, saved, { force:startOver }) } catch { /* storage unavailable */ }
+  startOver = false
+  $('#storage-problem').hidden = $('#draft-notice').hidden = $('#fix-day').hidden = true
   bindPlan()
   select(nextDay)
 }
-async function withSave(action, report) {
+// Our own write may have gone through without an answer. Take it over before anything else is written.
+// Returns false when that write was what is being asked for now.
+async function settleSave(kind) {
+  const saved = await history.settle()
+  if (!saved) return true
+  const same = kind === unsettled.kind && (kind !== 'quick' || pending === unsettled.pending)
+  if (!dirty() || JSON.stringify(plan) === JSON.stringify(saved.plan)) {
+    install(saved)
+    if (kind === 'restore') return true
+    if (same || kind === 'save') {
+      recordSaved()
+      quickStatus.textContent = unsettled.kind === 'save' ? '' : '先ほどの変更は保存されていました'
+      return false
+    }
+    if (kind === 'quick') throw Error('先ほどの変更は保存されていました。今回の変更はまだ反映していません。変更案を作り直してください')
+    return true
+  }
+  ;({ revision, previous } = saved)
+  baseline = JSON.stringify(saved.plan)
+  // Edits that go on from the plan just saved; anything else was made without seeing it.
+  if (unsettled.kind === 'save') editedFrom = revision
+  try { keepCopy(localStorage, key, saved) } catch { /* storage unavailable */ }
+  return true
+}
+function recordSaved() {
+  status.textContent = '端末に保存しました'
+  // Best effort: ask the browser not to evict the only copy of the itinerary.
+  navigator.storage?.persist?.().catch(() => {})
+}
+async function withSave(kind, action, report) {
   if (busy || !history) return
   busy = true
   $('#itinerary-form').inert = $('#quick').inert = true
   report.textContent = '端末に保存しています…'
-  try { await action() }
-  catch (error) { report.textContent = error.message || '端末に保存できませんでした' }
+  try { if (await settleSave(kind)) await action() }
+  catch (error) {
+    if (error.unknown) unsettled = { kind, pending }
+    report.textContent = error.message || '端末に保存できませんでした'
+  }
   finally {
     busy = false
     $('#itinerary-form').inert = $('#quick').inert = false
@@ -467,7 +607,7 @@ $('#quick-apply').onclick = async () => {
     return
   }
   const change = pending
-  await withSave(async () => {
+  await withSave('quick', async () => {
     const saved = await history.commit(change.revision, change.edit, true)
     install(saved, change.nextDay)
     status.textContent = '端末に保存しました'
@@ -482,7 +622,7 @@ $('#quick-undo').onclick = () => {
     return
   }
   if (!confirm('直前に保存する前の旅程に戻しますか？ 実際の予約は変更されません。')) return
-  return withSave(async () => {
+  return withSave('undo', async () => {
     install(await history.undo(revision, true))
     status.textContent = '元の旅程に戻しました'
     quickStatus.textContent = '元の旅程に戻しました'
@@ -490,12 +630,23 @@ $('#quick-undo').onclick = () => {
 }
 $('#itinerary-form').onsubmit = event => {
   event.preventDefault()
-  if (!render() || !history || readOnly) return
-  return withSave(async () => {
+  if (!history || readOnly) return
+  if (!render()) {
+    // Say why beside the button and lead to the day; the edits stay as a draft on this phone.
+    flushDraft()
+    const reason = $('output').textContent.split(' ・ 総額')[0]
+    const broken = Number(/^([1-7])日目/.exec(reason)?.[1] ?? 0)
+    status.textContent = '未保存：' + reason + (keptDraft ? '。編集中の内容は下書きとしてこの端末に残ります' : '')
+    $('#fix-day').hidden = !broken
+    $('#fix-day').value = broken - 1
+    $('#fix-day').textContent = broken + '日目を直す'
+    return
+  }
+  return withSave('save', async () => {
+    if (editedFrom !== revision && !confirm('今の編集を始めたあとに、別の内容が保存されています。保存すると、その内容は今の編集で置き換わります。続けますか？'))
+      throw Error('未保存：編集を始めたあとに保存された内容があるため、保存していません。編集は残っています')
     install(await history.replace(revision, plan, true))
-    status.textContent = '端末に保存しました'
-    // Best effort: ask the browser not to evict the only copy of the itinerary.
-    navigator.storage?.persist?.().catch(() => {})
+    recordSaved()
   }, status)
 }
 let checkGeneration = 0
@@ -530,7 +681,7 @@ for (const event of ['online','offline','pageshow']) addEventListener(event, () 
   render()
   checkOffline()
 })
-setInterval(render, 60000)
+setInterval(() => { followToday(); render() }, 60000)
 $('#offline-check').onclick = () => {
   cacheReady = false
   render()
@@ -556,7 +707,9 @@ if ('serviceWorker' in navigator) {
     .catch(() => { cacheReady = false; render() })
 }
 
+editedFrom = revision
 select(currentDay(plan.start))
+offerDraft()
 $('#calendar-day').onclick = () => {
   const status = $('#calendar-status')
   try {
@@ -631,13 +784,13 @@ $('#restore').onchange = $('#rescue').onchange = async event => {
     if (!confirm((refusal ? '【安全上の問題】' + refusal + '\n\n' : '') +
         (overlap ? '【時刻の問題】' + overlap + '\n\n' : '') + restored.start + 'から7日分、合計' + total +
         '円' + (remaining < 0 ? '（予算を' + -remaining + '円超過）' : '') + 'で端末の旅程と未保存の変更を置き換えますか？')) return
-    await withSave(async () => {
+    await withSave('restore', async () => {
       const rescued = readOnly && legacyRaw !== rawRecord
       const saved = rescued ? await history.rescue(restored, true) :
         await history.replace(revision, restored, true, { restore:true })
       if (readOnly) {
         // Start over from the restored record rather than unlock this page piece by piece.
-        keepCopy(localStorage, key, saved)
+        keepCopy(localStorage, key, saved, { force:true })
         baseline = JSON.stringify(plan)
         location.reload()
         return

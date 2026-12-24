@@ -50,9 +50,15 @@ fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 <button type="button" id="export-raw" hidden>保存されている元の記録を書き出す</button>
 <label id="rescue-row" hidden>控えの JSON から復元<input id="rescue" type="file" accept=".json,application/json"></label>
 </section>
+<section id="draft-notice" hidden>
+<p class="warning" id="draft-text"></p>
+<button type="button" id="draft-open" hidden>未保存の編集を開く</button>
+<button type="button" id="draft-drop">未保存の編集を捨てる</button>
+</section>
 <section id="today" aria-labelledby="today-heading">
 <h2 id="today-heading">旅程を読み込んでいます…</h2>
 <p id="safety" class="warning" role="alert" hidden></p>
+<p id="today-note" class="warning"></p>
 <ol id="today-events"></ol>
 <div class="days"><button type="button" id="prev-day">前の日</button><button type="button" id="next-day">次の日</button></div>
 </section>
@@ -102,6 +108,9 @@ fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 <small id="calendar-status" aria-live="polite"></small>
 <label>飲酒日（運転不可）<input type="checkbox" id="alcohol"></label>
 <label>飲酒開始<input type="time" id="drink-from"></label>
+<label>飲酒終了（深夜0時以降も可）<input type="time" id="drink-until"></label>
+<small id="drink-note" class="warning"></small>
+<small id="drink-aid"></small>
 <small>車を返却してから飲む日は、返却の予定を区分「車の返却」にし、飲酒開始をその終了より後にします。</small>
 <small>予約状況は端末内の記録です。個人情報や予約番号は入力しないでください。</small>
 <div id="events"></div>
@@ -129,8 +138,9 @@ fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 <output aria-live="polite"></output>
 <button type="submit">7日分を端末に保存</button>
 <p role="status"></p>
+<button type="button" id="fix-day" hidden></button>
 </div>
 </form>
-<script type="module" src="./v-5644bdbad9d4/trip-ui.mjs"></script>
-<script type="module" src="./v-5644bdbad9d4/proximity-ui.mjs"></script>
+<script type="module" src="./v-f19756ad6b74/trip-ui.mjs"></script>
+<script type="module" src="./v-f19756ad6b74/proximity-ui.mjs"></script>
 </html>

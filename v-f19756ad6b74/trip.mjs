@@ -1,4 +1,4 @@
-import { validate, drivingConflict } from './itinerary-validation.mjs'
+import { validate, drivingConflict, drivingWarnings } from './itinerary-validation.mjs'
 import { savedWeatherSnapshot } from './weather-status.mjs'
 
 const money = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000000
@@ -60,7 +60,7 @@ export function isPendingEvent(event) {
 function isUntouched(e) {
   return ['', '未入力'].includes(String(e.name ?? '').trim()) && e.start === '00:00' && e.end === '00:01' &&
     !e.cost && !e.booked && !e.endsNextDay && !e.needsReservation && !e.hoursUnconfirmed &&
-    !e.place?.trim() && !e.source?.trim() && (e.mode ?? 'other') === 'other'
+    !e.lodging && !e.drinking && !e.place?.trim() && !e.source?.trim() && (e.mode ?? 'other') === 'other'
 }
 
 export function itineraryDate(start, offset) {
@@ -73,17 +73,21 @@ export function itineraryDate(start, offset) {
 }
 
 export const drinkingLabel = day => !day.alcohol ? '' :
-  day.drinkFrom ? '（飲酒 ' + day.drinkFrom + '〜・以後運転不可）' : '（飲酒日・運転不可）'
+  day.drinkFrom ? '（飲酒 ' + day.drinkFrom + '〜' + (day.drinkUntil ?? '') + '・以後運転不可）' : '（飲酒日・運転不可）'
+
+export const drinkingNote = day => day.alcohol && !day.drinkUntil ?
+  '飲酒終了が未入力です。実際の終わりがその日と深夜の予定より遅いと、翌日の運転の判定が甘くなります' : ''
+
+export const drinkingAid = 'この確認は計画の目安です。安全に運転できることを示すものではありません。'
 
 export const timeRange = e => e.start + '〜' + (e.endsNextDay ? '翌' : '') + e.end
 
-function eventWarnings(event, previousDay, now) {
+function eventWarnings(event, plan, day, now) {
   return [
     ...(event.needsReservation && !event.booked ? ['予約が必要・未予約'] : []),
     ...(event.hoursUnconfirmed ? ['営業日未確認'] : []),
     ...(checkedInFuture(event, now) ? ['確認した時刻が未来です。端末の時計を確認し、記録し直してください'] : []),
-    ...(previousDay?.alcohol && ['drive','car-return'].includes(event.mode) ?
-      ['前日に飲酒予定。酒気が残っていれば運転しない'] : [])
+    ...drivingWarnings(plan.days, day, event)
   ]
 }
 
@@ -98,7 +102,7 @@ export function dayOverview(plan, now = Date.now()) {
       .map(e => ({
         start: e.start, end: e.end, name: e.name,
         ...(e.endsNextDay ? { endsNextDay:true } : {}),
-        ...(!isPendingEvent(e) && eventWarnings(e, previousDay, now).length ? { warnings:eventWarnings(e, previousDay, now) } : {}),
+        ...(!isPendingEvent(e) && eventWarnings(e, plan, i, now).length ? { warnings:eventWarnings(e, plan, i, now) } : {}),
         ...(typeof e.place === 'string' && e.place ? { place:e.place } : {}),
         state: isPendingEvent(e) ? '未入力' : e.booked ? '予約済み（手入力）' :
           recordLabel(e, now).startsWith('手動確認 ') ? '見積確認済み' : '未確認'
@@ -124,11 +128,13 @@ export function summarize(plan, options) {
   return { total, remaining }
 }
 
-export function currentDay(start, now = Date.now()) {
+// Index of today in Japan, or -1 outside the trip.
+export function tripDay(start, now = Date.now()) {
   const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10)
   const day = (Date.parse(today) - Date.parse(start)) / 86400000
-  return day >= 0 && day < 7 ? day : 0
+  return day >= 0 && day < 7 ? day : -1
 }
+export const currentDay = (start, now) => Math.max(0, tripDay(start, now))
 
 export function forecast(plan, day, online, now = new Date().toISOString()) {
   const label = itineraryDate(plan.start, day)
@@ -189,10 +195,11 @@ export function validateStoredPlan(plan) {
   plan.days.forEach((day, index) => {
     forecast(plan, index, false)
     if (day.alcohol !== undefined && typeof day.alcohol !== 'boolean') throw Error('飲酒設定が不正です')
-    if (day.drinkFrom !== undefined && !/^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(day.drinkFrom)) throw Error('飲酒設定が不正です')
+    for (const time of [day.drinkFrom, day.drinkUntil])
+      if (time !== undefined && !/^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(time)) throw Error('飲酒設定が不正です')
     for (const e of day.events) {
       if (!['other','drive','car-return','transit','flight'].includes(e.mode ?? 'other') ||
-          ['endsNextDay','needsReservation','hoursUnconfirmed'].some(flag => flag in e && typeof e[flag] !== 'boolean') ||
+          ['endsNextDay','needsReservation','hoursUnconfirmed','lodging','drinking'].some(flag => flag in e && typeof e[flag] !== 'boolean') ||
           ('pending' in e && typeof e.pending !== 'boolean') ||
           ('mealGuidePlaceRequired' in e && typeof e.mealGuidePlaceRequired !== 'boolean') ||
           ('source' in e && typeof e.source !== 'string') ||
