@@ -1,3 +1,4 @@
+import { isDrinkingDay } from './itinerary-validation.mjs'
 import { budgetDetails, dayOverview, safetyRefusal, overlapProblem, drinkingLabel, drinkingNote, drinkingAid, japanTime, timeRange } from './trip.mjs'
 
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')
@@ -22,7 +23,7 @@ export function exportReadonlyPlan(plan, now = Date.now()) {
     '<h1>旅程（閲覧用）</h1><p>作成 ' + japanTime(now) + '。以後の変更は反映されません。</p>' +
     (refusal ? '<p style="border:3px solid #b00020;padding:.6rem"><strong>安全上の問題：' + escapeHtml(refusal) + '</strong></p>' : '') +
     (overlap ? '<p><strong>時刻の問題：' + escapeHtml(overlap) + '</strong></p>' : '') +
-    (plan.days.some(day => day.alcohol) ? '<p>飲酒と運転：' + drinkingAid + '</p>' : '') + days +
+    (plan.days.some(isDrinkingDay) ? '<p>飲酒と運転：' + drinkingAid + '</p>' : '') + days +
     '<h2>予算（2名税込・航空券除外）</h2><p>総額 ' + yen(total) + ' ・ ' +
     (remaining < 0 ? '超過 ' + yen(-remaining) : '残額 ' + yen(remaining)) + '<br>予約済み ' + yen(booked) +
     ' ・ 見積 ' + yen(estimated) + ' ・ 予備費 ' + yen(reserve) +

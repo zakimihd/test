@@ -1,10 +1,12 @@
 import { dayOverview, itineraryDate, isPendingEvent, itineraryReadiness, personalDraft, readBackup, validateStoredPlan, sample, summarize, forecast, budgetDetails, currentDay, tripDay, recordLabel, japanTime, timeRange, drinkingLabel, drinkingNote, drinkingAid, safetyRefusal, overlapProblem } from './trip.mjs'
 import { previewItineraryChange } from './itinerary-change.mjs'
+import { isDrinkingDay } from './itinerary-validation.mjs'
 import { dropDraft, keepCopy, keepDraft, openItineraryHistory, readCopy, readDraft } from './itinerary-history.mjs'
 import { exportCalendarDay } from './trip-calendar.mjs'
 import { appendDestinationMap } from './trip-map.mjs'
 import { exportReadonlyPlan } from './trip-readonly.mjs'
 import { createMealView } from './meal-view.mjs'
+import { canStore, firstPlan, keepsData, launchedFromIcon, placeText, storageAdvice } from './start-guide.mjs'
 
 const $ = selector => document.querySelector(selector)
 const personal = new URLSearchParams(location.search).get("mode") === "personal"
@@ -21,10 +23,13 @@ let day = 0
 let cacheReady = false
 let updateReady = false
 const status = $('[role=status]')
+// Browser errors arrive in English; ours are Japanese.
+const explain = (error, fallback) => /[ぁ-んァ-ヶ一-龠]/.test(error?.message) ? error.message :
+  error?.name === 'QuotaExceededError' ? '端末の空き容量が足りないため、保存していません。写真などを減らしてから、もう一度保存してください' : fallback
 let history, revision = 0, previous = null, baseline, busy = false, pending
 // blank: nothing the owner saved could be read, so what is in memory must not pass for their record.
 let blank = false, rawRecord
-let startOver = false, unsettled = {}
+let startOver = false, unsettled = {}, awaiting = false
 // The revision the edits on screen started from. When another save came after it, replacing that needs consent.
 let editedFrom = 0
 const mayBeOlder = 'これより新しい変更があるかもしれません。'
@@ -83,7 +88,8 @@ try {
   showProblem((rawRecord === undefined ? '端末の保存場所を開けません。' : '保存された旅程を読み取れません。') + kept +
     (localCopy ? japanTime(localCopy.savedAt) + ' に保存した内容を表示しています。' + mayBeOlder + '変更は保存できません。' :
       legacy ? '以前の版の旅程（出発日 ' + legacy.start + '）を表示しています。' + mayBeOlder + '変更は保存できません。' :
-        '保存済みの旅程があるかどうかも、この画面では確認できません。新しい旅程は入力しないでください。'))
+        '保存済みの旅程があるかどうかも、この画面では確認できません。新しい旅程は入力しないでください。' +
+        'プライベート（シークレット）の画面や、ほかのアプリの中で開いた画面なら、Chrome か Safari の通常の画面で開き直してください。'))
   $('#export-raw').hidden = $('#rescue-row').hidden = rawRecord === undefined
   $('#itinerary-form [type=submit]').disabled = true
   status.textContent = legacyRaw && !legacy && blank ? '以前の旅程を読めないため、初期値では上書きしません' :
@@ -183,7 +189,15 @@ function renderToday() {
 $('#prev-day').onclick = () => select(day - 1)
 $('#next-day').onclick = () => select(day + 1)
 $('#date').tabIndex = -1
-$('#alcohol').addEventListener('change', () => { $('#drink-from').disabled = $('#drink-until').disabled = !$('#alcohol').checked })
+
+// The bar scrolls with the page while a field is being edited and when it would take over the screen.
+function placeSummary() {
+  const editing = $('#itinerary-form').contains(document.activeElement) &&
+    document.activeElement.matches('input:not([type=checkbox]),select')
+  $('#summary').classList.toggle('flow', editing || $('#summary').offsetHeight > innerHeight / 4)
+}
+for (const event of ['focusin','focusout']) $('#itinerary-form').addEventListener(event, () => setTimeout(placeSummary))
+addEventListener('resize', placeSummary)
 
 function showSafety(refusal, overlap = '') {
   const text = [refusal && '安全上の問題：' + refusal, overlap && '時刻の問題：' + overlap].filter(Boolean).join(' ／ ')
@@ -192,6 +206,8 @@ function showSafety(refusal, overlap = '') {
 }
 
 function render() {
+  $('#drink-from').disabled = $('#drink-until').disabled = readOnly || !isDrinkingDay(plan.days[day])
+  setTimeout(placeSummary)
   $('#fix-day').hidden = true
   noteDraft()
   renderWeek()
@@ -244,7 +260,7 @@ function render() {
     $('#parts').textContent = ''
     $('#readiness').textContent = ''
     updateMeals('', [])
-    $('output').textContent = error.message
+    $('output').textContent = explain(error, '入力内容を確認してください')
     return false
   }
 }
@@ -298,6 +314,7 @@ document.addEventListener('visibilitychange', () => {
   if (following && ![-1, day].includes(tripDay(plan.start))) document.activeElement?.blur()
   followToday()
   render()
+  checkNewer()
 })
 function select(i) {
   day = i
@@ -309,7 +326,6 @@ function select(i) {
   bind($('#alcohol'), plan.days[i], 'alcohol')
   bind($('#drink-from'), plan.days[i], 'drinkFrom')
   bind($('#drink-until'), plan.days[i], 'drinkUntil')
-  $('#drink-from').disabled = $('#drink-until').disabled = !plan.days[i].alcohol
   for (const [index, e] of events.entries()) {
     const group = document.createElement('fieldset')
     const legend = document.createElement('legend')
@@ -425,6 +441,11 @@ function noteDraft() {
   draftTimer = setTimeout(flushDraft, 400)
 }
 let keptDraft = ''
+// The slot is shared by all tabs: a tab removes only the draft it wrote or opened, not another tab's edits.
+function dropOwnDraft() {
+  const stored = readDraft(localStorage, key)
+  if (stored && stored.revision + JSON.stringify(stored.plan) === keptDraft) dropDraft(localStorage, key)
+}
 function flushDraft() {
   clearTimeout(draftTimer)
   draftTimer = undefined
@@ -434,11 +455,17 @@ function flushDraft() {
   if (now === keptDraft) return
   try {
     if (now) keepDraft(localStorage, key, editedFrom, plan)
-    else dropDraft(localStorage, key)
+    else dropOwnDraft()
     keptDraft = now
   } catch { /* no room: the edits stay on screen only */ }
 }
-addEventListener('pagehide', flushDraft)
+// Another tab may have used or emptied the slot: these edits are written again then, and when leaving.
+function keepAgain() {
+  if (dirty()) keptDraft = ''
+  flushDraft()
+}
+addEventListener('pagehide', keepAgain)
+addEventListener('storage', event => { if (event.key === key + '.draft' && event.newValue === null && dirty()) keepAgain() })
 $('#switch').onclick = event => {
   if (dirty() && !confirm('未保存の変更を破棄して切り替えますか？')) event.preventDefault()
   else discardDraft()
@@ -477,18 +504,20 @@ function fillQuick() {
   if ($('#quick-date').options[day]) $('#quick-date').selectedIndex = day
 }
 function discardDraft() {
-  try { dropDraft(localStorage, key) } catch { /* storage unavailable */ }
+  try { dropOwnDraft() } catch { /* storage unavailable */ }
   baseline = JSON.stringify(plan)
   keptDraft = ''
 }
 $('#draft-drop').onclick = () => {
   if (!confirm('未保存の編集を捨てて、保存済みの旅程に戻しますか？')) return
+  if (!$('#draft-open').hidden) dropDraft(localStorage, key)
   discardDraft()
   location.reload()
 }
 function openDraft(draft) {
   plan = draft.plan
   editedFrom = draft.revision
+  keptDraft = editedFrom + JSON.stringify(plan)
   bindPlan()
   select(currentDay(plan.start))
   status.textContent = '未保存'
@@ -518,6 +547,8 @@ function install(saved, nextDay = day) {
   try { keepCopy(localStorage, key, saved, { force:startOver }) } catch { /* storage unavailable */ }
   startOver = false
   $('#storage-problem').hidden = $('#draft-notice').hidden = $('#fix-day').hidden = true
+
+  $('#start-guide').hidden = true
   bindPlan()
   select(nextDay)
 }
@@ -525,6 +556,7 @@ function install(saved, nextDay = day) {
 // Returns false when that write was what is being asked for now.
 async function settleSave(kind) {
   const saved = await history.settle()
+  awaiting = false
   if (!saved) return true
   const same = kind === unsettled.kind && (kind !== 'quick' || pending === unsettled.pending)
   if (!dirty() || JSON.stringify(plan) === JSON.stringify(saved.plan)) {
@@ -545,6 +577,25 @@ async function settleSave(kind) {
   try { keepCopy(localStorage, key, saved) } catch { /* storage unavailable */ }
   return true
 }
+// Another tab or window may have saved. Never go on showing an older plan as the current one.
+async function checkNewer() {
+  if (busy || readOnly || awaiting || !history) return
+  let saved
+  try { saved = await history.read() } catch { return }
+  if (busy || awaiting || saved.revision <= revision) return
+  if (dirty()) {
+    $('#draft-text').textContent = '別の画面で新しい保存がありました。今は編集中の内容を表示しています。' +
+      'ページを読み直すと新しい旅程が出ます。今の編集もそこから開けます。'
+    $('#draft-open').hidden = true
+    $('#draft-notice').hidden = false
+    return
+  }
+  install(saved)
+  status.textContent = '別の画面で保存された旅程に更新しました'
+}
+addEventListener('storage', event => { if (event.key === key + '.copy') checkNewer() })
+addEventListener('pageshow', event => { if (event.persisted) checkNewer() })
+
 function recordSaved() {
   status.textContent = '端末に保存しました'
   // Best effort: ask the browser not to evict the only copy of the itinerary.
@@ -553,16 +604,17 @@ function recordSaved() {
 async function withSave(kind, action, report) {
   if (busy || !history) return
   busy = true
-  $('#itinerary-form').inert = $('#quick').inert = true
+  $('#itinerary-form').inert = $('#quick').inert = $('#start-form').inert = true
   report.textContent = '端末に保存しています…'
   try { if (await settleSave(kind)) await action() }
   catch (error) {
     if (error.unknown) unsettled = { kind, pending }
-    report.textContent = error.message || '端末に保存できませんでした'
+    awaiting = Boolean(error.unknown)
+    report.textContent = explain(error, '端末に保存できませんでした。もう一度試してください')
   }
   finally {
     busy = false
-    $('#itinerary-form').inert = $('#quick').inert = false
+    $('#itinerary-form').inert = $('#quick').inert = $('#start-form').inert = false
   }
 }
 $('#quick-event').onchange = fillQuick
@@ -598,7 +650,7 @@ $('#quick-form').onsubmit = event => {
     pending = { edit, revision, nextDay }
     $('#quick-preview').hidden = false
     $('#quick-apply').focus()
-  } catch (error) { quickStatus.textContent = error.message }
+  } catch (error) { quickStatus.textContent = explain(error, '変更内容を確認してください') }
 }
 $('#quick-apply').onclick = async () => {
   if (!pending || dirty()) {
@@ -640,6 +692,8 @@ $('#itinerary-form').onsubmit = event => {
     $('#fix-day').hidden = !broken
     $('#fix-day').value = broken - 1
     $('#fix-day').textContent = broken + '日目を直す'
+    placeSummary()
+    $('#summary').scrollIntoView({block:'nearest'})
     return
   }
   return withSave('save', async () => {
@@ -648,6 +702,63 @@ $('#itinerary-form').onsubmit = event => {
     install(await history.replace(revision, plan, true))
     recordSaved()
   }, status)
+}
+
+// Until the first save of a personal plan: where am I, will it last, and the shortest way to a saved plan.
+const guideKey = 'travel.start-guide.v1'
+function openStartGuide() {
+  let closed = false
+  try { closed = localStorage.getItem(guideKey) === 'closed' } catch { /* show it */ }
+  if (closed || !personal || revision || !$('#storage-problem').hidden) return
+  const icon = launchedFromIcon({ navigator, matchMedia:globalThis.matchMedia?.bind(globalThis) })
+  $('#start-place').textContent = placeText(icon)
+  $('#start-tab').hidden = icon === true
+  $('#start-copy').hidden = !location.protocol.startsWith('http')
+  for (const [id, value] of [['#first-date', plan.start], ['#first-limit', plan.limit]])
+    $(id).value = $(id).dataset.shown = value
+  $('#start-guide').hidden = false
+  const advise = (writable, kept) => {
+    const { warning, text } = storageAdvice(writable, kept)
+    $('#start-storage').textContent = text
+    $('#start-storage').className = warning ? 'warning' : ''
+    $('#start-form [type=submit]').disabled = writable === false
+  }
+  Promise.all([canStore(globalThis.indexedDB), keepsData(navigator.storage)]).then(result => advise(...result))
+}
+$('#start-close').onclick = () => {
+  $('#start-guide').hidden = true
+  try { localStorage.setItem(guideKey, 'closed') } catch { /* shown again next time */ }
+  $('#today-heading').scrollIntoView()
+}
+$('#copy-address').onclick = async () => {
+  const address = location.origin + location.pathname + '?mode=personal'
+  try {
+    await navigator.clipboard.writeText(address)
+    $('#copy-status').textContent = 'コピーしました。使うブラウザーのアドレス欄に貼り付けてください'
+  } catch {
+    $('#copy-status').textContent = 'コピーできません。下のアドレスを長押しして選び、コピーしてください'
+    $('#address').value = address
+    $('#address-row').hidden = false
+  }
+}
+$('#start-form').onsubmit = event => {
+  event.preventDefault()
+  const report = $('#start-status')
+  report.textContent = ''
+  const changed = id => $(id).value !== $(id).dataset.shown
+  return withSave('start', async () => {
+    const next = firstPlan(plan, {
+      start:changed('#first-date') && $('#first-date').value,
+      limit:changed('#first-limit') ? $('#first-limit').valueAsNumber : NaN,
+      name:$('#first-name').value, eventStart:$('#first-start').value, eventEnd:$('#first-end').value,
+      cost:$('#first-cost').valueAsNumber
+    }, crypto.randomUUID())
+    install(await history.replace(revision, next, true), 0)
+    recordSaved()
+    $('#today-heading').tabIndex = -1
+    $('#today-heading').focus()
+    scrollTo(0, 0)
+  }, report)
 }
 let checkGeneration = 0
 function checkOffline(repair = false) {
@@ -710,6 +821,7 @@ if ('serviceWorker' in navigator) {
 editedFrom = revision
 select(currentDay(plan.start))
 offerDraft()
+openStartGuide()
 $('#calendar-day').onclick = () => {
   const status = $('#calendar-status')
   try {
@@ -724,7 +836,7 @@ $('#calendar-day').onclick = () => {
     setTimeout(() => URL.revokeObjectURL(url), 60000)
     status.textContent = 'ファイルの保存を開始しました。取り込み前に日時を確認してください。'
   } catch (error) {
-    status.textContent = error.message || 'ファイルを作成できませんでした。'
+    status.textContent = explain(error, '') || 'ファイルを作成できませんでした。'
   }
 }
 

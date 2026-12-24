@@ -51,6 +51,9 @@ const usesCar = e => e.mode === 'drive' || e.mode === 'car-return'
 // clear: from a party or a stated end. end: also from anything else on that day that is not a stay.
 // possible: also from an event of unknown kind in the next small hours, which only earns a warning.
 const SMALL_HOURS = 300
+// Ticked, or holding an event whose kind is 飲酒・宴会. One in the small hours belongs to the night before.
+const markedParties = day => day.events.filter(e => e.drinking === true && !(eventSpan(e)?.start < SMALL_HOURS))
+export const isDrinkingDay = day => day.alcohol === true || markedParties(day).length > 0
 export function drinkingEnd(days, i) {
   const day = days[i]
   const from = minutes(day.drinkFrom), until = minutes(day.drinkUntil), stated = Number.isFinite(until)
@@ -82,7 +85,7 @@ export function drivingWarnings(days, i, e) {
   if (!usesCar(e)) return []
   const out = []
   for (let d = i - 1; d >= 0; d--) {
-    if (!days[d].alcohol) continue
+    if (!isDrinkingDay(days[d])) continue
     const { possible, known } = drinkingEnd(days, d)
     const start = eventSpan(e)?.start + (i - d) * DAY
     const { cause } = possible
@@ -91,7 +94,22 @@ export function drivingWarnings(days, i, e) {
         (d + 1) + '日目の「飲酒終了」を入力してください')
     if (d === i - 1) out.push('前日に飲酒予定。酒気が残っていれば運転しない')
   }
+  // Only the name speaks of drinking, and the day is not marked: ask, do not refuse.
+  for (const { p, start, end } of parties(days, i)) {
+    const drive = eventSpan(e)
+    if (!p.drinking && !usesCar(p) && drive?.end > start && drive.start < end + DRINK_MARGIN)
+      out.push('「' + p.name + '」（〜' + p.end + '）で飲酒するなら、この時刻には運転できません。飲む場合は区分を「飲酒・宴会」にしてください')
+  }
   return out
+}
+
+// Every party up to day i, in minutes from that day's midnight.
+function parties(days, i) {
+  return days.slice(0, i + 1).flatMap((day, d) => day.events.filter(e => drinkingKind(e) === 'party' && eventSpan(e)).map(p => {
+    const { start, end } = eventSpan(p), shift = (i - d) * DAY
+    // As on a drinking day, an evening party counts until midnight.
+    return { p, start:start - shift, end:(d < i && start >= SMALL_HOURS ? Math.max(end, DAY) : end) - shift }
+  }))
 }
 
 // Returns the first refusal. Anything unstated or ambiguous is refused.
@@ -100,17 +118,22 @@ export function drivingConflict(days) {
     const before = i ? days[i - 1] : null
     const today = day.events.filter(usesCar)
     const overnight = (before?.events ?? []).filter(e => usesCar(e) && e.endsNextDay)
-    if (day.alcohol && (today.length || overnight.length)) {
-      const drinkFrom = minutes(day.drinkFrom)
+    if (isDrinkingDay(day) && (today.length || overnight.length)) {
+      const marked = markedParties(day)
+      const typed = minutes(day.drinkFrom)
+      const drinkFrom = Math.min(...marked.map(e => eventSpan(e)?.start), ...(day.alcohol || Number.isFinite(typed) ? [typed] : []))
       const returns = today.filter(e => e.mode === 'car-return')
       const returned = returns.length === 1 && !returns[0].endsNextDay ? eventSpan(returns[0]) : null
       const allBefore = returned && today.every(e => eventSpan(e)?.end <= returned.end) &&
         overnight.every(e => eventSpan(e)?.end - DAY <= returned.end)
       if (!Number.isFinite(drinkFrom) || !allBefore || returned.end >= drinkFrom)
-        return { day:i + 1, message:'は飲酒日のため運転できません。運転する場合は「車の返却」1件の終了より後の飲酒開始時刻が必要です' }
+        return { day:i + 1, message:'は飲酒日' + (day.alcohol ? '' : '（「' + marked[0].name + '」の区分が「飲酒・宴会」）') + 'のため運転できません。運転する場合は「車の返却」1件の終了より後の飲酒開始時刻が必要です' }
     }
+    for (const { p, start, end } of parties(days, i))
+      if (p.drinking && today.some(e => e !== p && eventSpan(e)?.end > start && eventSpan(e).start < end + DRINK_MARGIN))
+        return { day:i + 1, message:'は飲酒から時間が空いていないため運転できません。「' + p.name + '」（〜' + p.end + '）まで飲酒とみなしています' }
     for (let d = i - 1; d >= 0; d--) {
-      if (!days[d].alcohol) continue
+      if (!isDrinkingDay(days[d])) continue
       const { clear, known } = drinkingEnd(days, d)
       // Beyond the next day only a clear party or a stated end refuses; the rest is a warning.
       const { end, cause } = d === i - 1 ? known : clear

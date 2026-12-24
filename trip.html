@@ -9,21 +9,27 @@
 body{margin:auto;max-width:36rem;padding:1rem;background:#f1f6f4;color:#15372f;font:16px/1.5 system-ui}
 section,form{background:white;padding:1rem;margin-bottom:1rem;border-radius:1rem}
 h1,h2{margin:.2rem 0 .8rem;font-size:1.35rem}
-label{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.25rem;margin:.5rem 0}
+label{display:flex;min-height:44px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.25rem;margin:.5rem 0}
 input,select,button{font:inherit;min-height:44px;box-sizing:border-box;padding:.4rem;border:1px solid #799b92;border-radius:.5rem;max-width:100%}
 input{width:10rem}
 input[type=checkbox]{width:28px}
-nav button{min-width:0;padding:.2rem}
+nav button{min-width:44px;padding:.2rem}
+#switch{display:inline-flex;align-items:center;min-height:44px}
 :focus-visible{outline:2px solid #0c65a5;outline-offset:3px}
 legend{font-weight:bold;margin-top:.35rem;overflow-wrap:anywhere}
 #actions{display:flex;gap:.5rem;margin:1rem 0}
 #summary{position:sticky;bottom:0;background:white;padding:.3rem 0 max(.3rem,env(safe-area-inset-bottom));border-top:1px solid #799b92}
+/* Never over a field being edited, nor over a large part of a small screen or large text. */
+#summary.flow{position:static}
 #summary button{width:100%}
+#start-guide{border:2px solid #155446}
+#start-guide li{margin:.3rem 0}
+#start-storage.warning{border:2px solid #994113;border-radius:.5rem;padding:.5rem}
 #week ol{padding-inline-start:1.3rem}
 #week li{overflow-wrap:anywhere}
 #week h3{font-size:1rem;margin-bottom:0}
 output,#summary p{margin:.2rem 0}
-nav{display:flex;gap:.25rem;margin-bottom:1rem}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:2px;margin:0 -.6rem 1rem}
 button{background:white;color:#155446;flex:1}
 button[type=submit],[aria-pressed=true]{background:#155446;color:white}
 output{display:block;font-weight:bold;color:#994113;margin:.7rem 0}
@@ -54,6 +60,35 @@ fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 <p class="warning" id="draft-text"></p>
 <button type="button" id="draft-open" hidden>未保存の編集を開く</button>
 <button type="button" id="draft-drop">未保存の編集を捨てる</button>
+</section>
+<section id="start-guide" aria-labelledby="start-guide-heading" hidden>
+<h2 id="start-guide-heading">はじめ方</h2>
+<p id="start-place"></p>
+<p id="start-storage" aria-live="polite">保存できるか確認しています…</p>
+<div id="start-tab">
+<p><strong>入力した旅程は、いま開いているこの場所だけに残ります。</strong>Chrome、Safari、ホーム画面のアイコン、ほかのアプリの中の画面では、別々の旅程になることがあります。使う場所を1つ決めてから入力してください。</p>
+<details><summary>別のブラウザーで開く・ホーム画面に置く（任意）</summary>
+<div id="start-copy"><button type="button" id="copy-address">このページのアドレスをコピー</button>
+<p id="copy-status" aria-live="polite"></p>
+<label id="address-row" hidden>アドレス<input id="address" type="text" readonly></label></div>
+<ol>
+<li>Chrome か Safari を開き、アドレス欄に貼り付けて開く。</li>
+<li>ホーム画面に置くときは、Chrome はアドレス欄の右の共有ボタン（□に↑）、Safari は「…」→「共有」（古い iOS は画面下の □に↑）から「ホーム画面に追加」。見えなければ「その他」を押す。</li>
+<li>置いたあとは、毎回そのアイコンから開いて入力する。</li>
+</ol>
+<p><small>共有ボタンが見つからなければ、ホーム画面に置かずこのまま使えます。</small></p>
+</details></div>
+<form id="start-form">
+<label>出発日<input id="first-date" type="date" required></label>
+<label>予算の上限（円）<input id="first-limit" type="number" min="0" inputmode="numeric" required></label>
+<label>1日目の最初の予定<input id="first-name" type="text" placeholder="例：空港へ移動" required></label>
+<label>開始時刻<input id="first-start" type="time" required></label>
+<label>終了時刻<input id="first-end" type="time" required></label>
+<label>予定の金額（円）<input id="first-cost" type="number" min="0" inputmode="numeric" value="0" required></label>
+<button type="submit">保存して始める</button>
+<p id="start-status" role="alert"></p>
+</form>
+<button type="button" id="start-close">このはじめ方を閉じる</button>
 </section>
 <section id="today" aria-labelledby="today-heading">
 <h2 id="today-heading">旅程を読み込んでいます…</h2>
@@ -132,15 +167,15 @@ fieldset{border:0;border-top:1px solid #ccc;padding:0;min-width:0}
 <button type="button" id="readonly">閲覧用の旅程（HTML）を保存</button>
 <small>閲覧用は編集も復元もできない写しです。アプリを開けないときの控えとして「ファイル」に保存できます。</small>
 <label>ファイルから復元<input id="restore" type="file" accept=".json,application/json"></label></details>
-<div id="summary">
 <small id="parts"></small>
 <small id="readiness" aria-live="polite"></small>
+<div id="summary">
 <output aria-live="polite"></output>
 <button type="submit">7日分を端末に保存</button>
 <p role="status"></p>
 <button type="button" id="fix-day" hidden></button>
 </div>
 </form>
-<script type="module" src="./v-f19756ad6b74/trip-ui.mjs"></script>
-<script type="module" src="./v-f19756ad6b74/proximity-ui.mjs"></script>
+<script type="module" src="./v-192e3a7f636d/trip-ui.mjs"></script>
+<script type="module" src="./v-192e3a7f636d/proximity-ui.mjs"></script>
 </html>

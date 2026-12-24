@@ -1,4 +1,4 @@
-import { validate, drivingConflict, drivingWarnings } from './itinerary-validation.mjs'
+import { validate, drivingConflict, drivingWarnings, isDrinkingDay } from './itinerary-validation.mjs'
 import { savedWeatherSnapshot } from './weather-status.mjs'
 
 const money = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000000
@@ -31,10 +31,12 @@ export function budgetDetails(plan, { stored = false } = {}) {
       if (!e || !money(e.cost) || !e.id?.trim() || !e.name?.trim() ||
           typeof e.booked !== 'boolean') throw Error((days.indexOf(day)+1) + '日目の予定・金額を確認してください')
       if (e.mode === 'flight') continue
-      const prior = costs.get(e.id)
+      // The same booking may be listed on several days; another event that merely shares an id is counted too.
+      const item = JSON.stringify([e.id, e.name.trim()])
+      const prior = costs.get(item)
       if (prior && prior.booked === e.booked && prior.cost !== e.cost)
         throw Error('同一区間の金額が矛盾しています')
-      if (!prior || e.booked) costs.set(e.id, e)
+      if (!prior || e.booked) costs.set(item, e)
     }
   }
   const errors = validate(days, isPendingEvent, { overlaps:!stored })
@@ -72,10 +74,10 @@ export function itineraryDate(start, offset) {
   return date.toISOString().slice(0, 10)
 }
 
-export const drinkingLabel = day => !day.alcohol ? '' :
+export const drinkingLabel = day => !isDrinkingDay(day) ? '' :
   day.drinkFrom ? '（飲酒 ' + day.drinkFrom + '〜' + (day.drinkUntil ?? '') + '・以後運転不可）' : '（飲酒日・運転不可）'
 
-export const drinkingNote = day => day.alcohol && !day.drinkUntil ?
+export const drinkingNote = day => isDrinkingDay(day) && !day.drinkUntil ?
   '飲酒終了が未入力です。実際の終わりがその日と深夜の予定より遅いと、翌日の運転の判定が甘くなります' : ''
 
 export const drinkingAid = 'この確認は計画の目安です。安全に運転できることを示すものではありません。'
