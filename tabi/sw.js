@@ -1,5 +1,5 @@
 // 圏外でも開けるように、最後に開いたページと、見た地図を残す。動画と、よそへの問い合わせは残さない
-const V="tabi-v1",T="tabi-map-v1",FILES=["./","leaflet.js","leaflet.css","poi.json","sando.jpg","sea.jpg","pad.jpg","yomei.jpg","torii.jpg","mito.jpg"];
+const V="tabi-v2",T="tabi-map-v1",FILES=["./","leaflet.js","leaflet.css","poi.json","car.json","kuruma.js","sando.jpg","sea.jpg","pad.jpg","yomei.jpg","torii.jpg","mito.jpg"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(V).then(c=>Promise.all(FILES.map(f=>fetch(f,{cache:"no-cache"}).then(r=>{if(r.ok)return c.put(new URL(f,location).href,r);if(f==="./")throw r.status}).catch(x=>{if(f==="./")throw x})))).then(()=>skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("tabi-")&&x!==V&&x!==T).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 const wait=(p,ms)=>new Promise((ok,ng)=>{const t=setTimeout(()=>ng(1),ms);p.then(v=>{clearTimeout(t);ok(v)},x=>{clearTimeout(t);ng(x)})});
