@@ -126,10 +126,13 @@ const SKY=c=>/thunder/.test(c)?'雷雨':/snow/.test(c)?'雪':/sleet/.test(c)?'�
 async function sky(){const f=fix;wxAt=f;wxT=Date.now();try{const j=await jget(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${f.la.toFixed(2)}&lon=${f.lo.toFixed(2)}`),L=j.properties.timeseries.filter(x=>+new Date(x.time)>Date.now()-36e5&&x.data.next_1_hours).slice(0,7);WX=L.length?{at:Date.now(),L:L.map(x=>({t:+new Date(x.time),c:x.data.instant.details.air_temperature,w:x.data.instant.details.wind_speed,s:x.data.next_1_hours.summary.symbol_code,r:x.data.next_1_hours.details.precipitation_amount||0}))}:null}catch{WX=null}wx()}
 function wx(){const e=$('wt'),h=x=>new Date(x).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour:'numeric'});if(!WX||Date.now()-WX.at>72e5){e.hidden=true;return}const L=WX.L.filter(x=>x.t>Date.now()-36e5);if(!L.length){e.hidden=true;return}const a=L[0],n=L.find(x=>x.r>=.2&&x!==a),z=L[Math.min(3,L.length-1)];e.hidden=false;e.textContent=`予報：いま${SKY(a.s)} ${Math.round(a.c)}℃${a.w>=8?`、風が強い（${Math.round(a.w)}m）`:''}。${h(z.t)}ごろは${SKY(z.s)} ${Math.round(z.c)}℃。${a.r>=.2?'':n?`${h(n.t)}ごろから${/snow|sleet/.test(n.s)?'雪':'雨'}の予報です。`:''}`}
 async function wiki(){const f=fix;wkAt=f;wkT=Date.now();try{const j=await jget(`https://ja.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=geosearch&ggscoord=${f.la.toFixed(3)}%7C${f.lo.toFixed(3)}&ggsradius=1200&ggslimit=10&prop=coordinates%7Cextracts&exintro=1&explaintext=1&exsentences=2&exlimit=10&colimit=10`);WK=Object.values(j.query?.pages||{}).filter(x=>x.coordinates&&x.extract).map(x=>({n:x.title,f:x.extract.replace(/\s+/g,' ').slice(0,150),la:x.coordinates[0].lat,lo:x.coordinates[0].lon}))}catch{WK=[]}nbT=0}
-function pick1(){const o=[];for(const k of spd>6?RIDE:WALK){let b=null,m=spd>6?2e4:k==='e'||k==='h'?3e3:1500;for(const x of[...(POI[k]||[]),...(EX[k]||[])]){if(Math.abs(x.la-fix.la)>.2)continue;const d=dist(fix,x);if(d<m){m=d;b=x}}if(b)o.push([k,b,m])}return o}
+// 車のとき：前のほうだけ。休憩所は、本物だけを、走っている向きに合う側だけ
+const TKY={la:35.681,lo:139.767},aDif=(a,b)=>Math.abs((a-b+540)%360-180);
+function rideOK(k,x,d,h){const n=x.n||'';if(k==='m'){if(/計画|宝くじ|コイン|駐輪/.test(n)||!/道の駅|SA|PA|サービスエリア|パーキングエリア|龍王峡/.test(n))return false}if(h==null)return true;if(d>150&&aDif(brg(fix,x),h)>65)return false;if(k!=='m')return true;const b=brg(TKY,fix),c=(h-b+360)%360;if(/上り/.test(n))return aDif(h,b)>=80;if(/下り/.test(n))return aDif(h,b)<=100;if(/外回り/.test(n))return c>0&&c<180;if(/内回り/.test(n))return c>=180;if(/東行き/.test(n))return h<180;if(/西行き|西向き/.test(n))return h>=180;return true}
+function pick1(){const o=[],ride=spd>6,hh=ride?face():null;for(const k of spd>6?RIDE:WALK){let b=null,m=spd>6?2e4:k==='e'||k==='h'?3e3:1500;for(const x of[...(POI[k]||[]),...(EX[k]||[])]){if(Math.abs(x.la-fix.la)>.2)continue;const d=dist(fix,x);if(d<m&&(!ride||rideOK(k,x,d,hh))){m=d;b=x}}if(b)o.push([k,b,m])}return o}
 function nearby(){const w=Date.now();if(!POI||fix.acc>ROUGH)return;if(!wxAt||w-wxT>18e5||dist(wxAt,fix)>8e3&&w-wxT>3e5)sky();if(!inP(fix)){if(!inB(fix)&&(!exAt||dist(exAt,fix)>(spd>6?2000:400))&&w-exT>6e4)extra();if(spd>6?false:(!wkAt||dist(wkAt,fix)>350)&&w-wkT>6e4)wiki()}
  if(w-nbT<4e3)return;nbT=w;wx();const h=face(),L=pick1(),W=spd>6?[]:WK.map(x=>[x,dist(fix,x)]).sort((a,b)=>a[1]-b[1]).filter(x=>x[1]<1500).slice(0,3),way=x=>{const b=brg(fix,x);return h==null?DIR[Math.round(b/45)%8]:REL[Math.round(((b-h+360)%360)/45)%8]};
- $('nb').hidden=false;$('ns').textContent=nm||(L.length?spd>6?'車や電車で移動中なので、広い範囲から出しています。運転中は見ないでください。':'押すと、そこまで歩く道を出します。営業しているかは、お店で確かめてください。':'近くの情報は、まだありません。');
+ $('nb').hidden=false;$('ns').textContent=nm||(L.length?spd>6?'進む向きの、前のほうだけを出しています。高速では入れない所もあるので、標識で確かめてください。画面を見るのは助手席の人が。':'押すと、そこまで歩く道を出します。営業しているかは、お店で確かめてください。':'近くの情報は、まだありません。');
  const k=L.map(x=>x[0]+x[1].n+km(x[2])+way(x[1])).join()+W.map(x=>x[0].n+km(x[1])).join();if(k===nbk)return;nbk=k;NB=L.slice(0,8).map(x=>`${CT[x[0]]} ${x[1].n} ${way(x[1])} ${km(x[2])}`).join('、');
  const E=(n,x)=>{const e=document.createElement(n);e.textContent=x;return e};
  $('nl').replaceChildren(...L.map(([c,x,d])=>{const a=document.createElement('button');a.type='button';a.append(E('b',CT[c]),E('span',x.n||'名前の登録なし'),E('i',km(d)+' '+way(x)));a.onclick=()=>{setDest({n:x.n||CT[c],la:x.la,lo:x.lo});scrollTo({top:0,behavior:'smooth'})};return a}));
@@ -189,25 +192,24 @@ const TT={'2026/12/28':['28日（月）日光・川治温泉','7:30チェック�
 ['7:30','チェックアウト','決まっている時刻',{m:'チェックアウト'}],
 ['7:35','レンタカーのお店へ','免許証と予約の画面をすぐ出せるように'],
 ['8:00','レンタカーを受け取る','決まっている時刻。冬用タイヤ（スタッドレス）が付いた車か、最初に確かめる。車の傷も見る',{m:'レンタカー'}],
-['8:30','車で出発','神橋のあたりまで約180km、運転は約2時間45分',{m:'出発'}],
-['10:00','高速の休憩所でひと休み','トイレ、飲みもの。朝食なしなので、おなかがすいたら軽く。お昼は11:45。15分'],
-['10:15','休憩所を出発',''],
-['11:30','日光に着く、車を止める','混んでいたら、少しはなれた駐車場へ',{m:'日光に着く'}],
-['11:40','歩いてお店へ','遊膳は神橋から歩いて1分'],
-['11:45','昼食　日光ゆば遊膳','11:30〜15:00、なくなり次第終わり。先に電話 0288-53-0353。休みなら日光もみぢ庵 0288-54-2145',{m:'昼食 日光ゆば遊膳（休みなら別の店）',e:'11:30',w:'開店は11:30'}],
-['12:30','神橋','赤い橋の写真。10分',{m:'神橋'}],
-['12:40','歩いて東照宮へ','上り坂。約15分'],
-['12:55','東照宮　入口で拝観券を買う','大人1,600円。奥まで見るなら1時間半ほど',{m:'東照宮（受付15:30まで）',l:'15:00',w:'受付は15:30まで。遅くとも15:00には着きたい'}],
-['13:05','五重塔、三猿','見ざる・言わざる・聞かざる'],
-['13:15','陽明門','柱や梁の小さな彫刻をゆっくり'],
-['13:30','眠り猫','裏側の雀も見る'],
-['13:35','奥宮へ','長い石段。日かげは凍るので手すりを持って'],
-['14:05','鳴龍','拍子木の音がひびく所'],
-['14:15','東照宮を出る、車へもどる',''],
-['14:30','車で出発','龍王峡まで約24km、36分',{m:'車で龍王峡へ'}],
-['15:06','龍王峡','上から見るだけなら25分。凍っていたら下へおりない',{m:'龍王峡（上から見るだけ）',l:'15:50',w:'16:30ごろ暗くなるので、寄らずに宿へ'}],
-['15:31','車で出発','川治温泉まで約6分'],
-['15:40','川治温泉に着く、宿に入る','宿に伝えてある到着時刻は16:00。貸切風呂の受付と、夕食・朝食の時刻をここで聞く。料金は宿で払う',{m:'川治温泉の宿（16:00まで）',l:'16:00',w:'宿に伝えた16:00をすぎます。宿へ電話を。暗い道は凍るので急がない'}],
+['8:30','車で出発','道の駅常総まで約64km、運転は約1時間10分',{m:'出発'}],
+['9:40','道の駅常総に着く','お店は9:00から。先に売店を見る',{m:'道の駅常総'}],
+['10:00','早めの昼食　道の駅常総','いなほ食堂は、ふだん10:00から。年末の時間は電話で 0297-38-7570',{m:'早めの昼食 道の駅常総',e:'10:00',w:'食堂は10:00から'}],
+['10:50','車で出発','日光まで約100km、運転は約1時間45分',{m:'日光へ出発',l:'11:30',w:'東照宮の時間が短くなります'}],
+['11:50','高速の休憩所でひと休み','トイレ。10分'],
+['12:00','休憩所を出発',''],
+['12:50','日光に着く、車を止める','混んでいたら、少しはなれた駐車場へ',{m:'日光に着く'}],
+['13:00','神橋','赤い橋の写真。10分',{m:'神橋'}],
+['13:10','歩いて東照宮へ','上り坂。約15分'],
+['13:25','東照宮　入口で拝観券を買う','大人1,600円。奥まで見て1時間20分',{m:'東照宮（受付15:30まで）',l:'14:00',w:'宿に16:00に着くには、奥宮を省いて15:00に車へ'}],
+['13:35','五重塔、三猿','見ざる・言わざる・聞かざる'],
+['13:45','陽明門','柱や梁の小さな彫刻をゆっくり'],
+['14:00','眠り猫','裏側の雀も見る'],
+['14:05','奥宮へ','長い石段。日かげは凍るので手すりを持って。遅れていたら、ここを省く'],
+['14:35','鳴龍','拍子木の音がひびく所'],
+['14:45','東照宮を出る、車へもどる','夕食まで長いので、ゆばのおやつを少し'],
+['15:00','車で宿へ','約30km、45分。龍王峡は寄らない。見るなら29日の朝に',{m:'車で宿へ',l:'15:15',w:'宿に伝えた16:00をすぎそうです。宿へ電話を'}],
+['15:45','川治温泉に着く、宿に入る','宿に伝えてある到着時刻は16:00。貸切風呂の受付と、夕食・朝食の時刻をここで聞く。料金は宿で払う',{m:'川治温泉の宿（16:00まで）',l:'16:00',w:'宿に伝えた16:00をすぎます。宿へ電話を。暗い道は凍るので急がない'}],
 ['16:00','部屋でお茶、ひと休み',''],
 ['16:30','温泉','夕食の前に。水分をとる'],
 ['17:30','湯あがりの休憩',''],
