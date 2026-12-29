@@ -233,11 +233,11 @@ const TT={'2026/12/28':['28日（月）日光・川治温泉','7:30チェック�
 ['11:25','龍王峡','駐車場は無料。虹見の滝、五龍王神社、虹見橋を25分で。長い階段を降りるので、凍っていたらやめる',{m:'龍王峡（11:50まで）'}],
 ['11:50','車で出発','道の駅日光まで約20km、30分',{m:'龍王峡を出発'}],
 ['12:20','昼食　道の駅日光','手打ちそばの蕎粋庵、ゆばの天ぷらがのる、かなめ丼。軽くなら、ゆばむすび、揚げ餅、日光ぷりん。食事は11:00から売り切れまで、お店は18:00まで。昼は駐車場に並ぶことがある',{m:'昼食 道の駅日光'}],
-['13:15','車で出発','水戸まで約140km、休まず走って約1時間50分',{m:'水戸へ出発',l:'14:10',w:'水戸の宿に着くのが遅れます。17:11の電車に間に合うように'}],
-['14:00','高速の休憩所でひと休み','壬生パーキングエリア。10分だけ',{m:'高速で休憩'}],
-['14:10','休憩所を出発',''],
-['15:15','水戸の宿に着く','駐車場は先着順で4台だけ。先にフロントで聞き、満車なら近くの提携駐車場へ。車はここまで',{m:'水戸の宿にチェックイン'}],
-['15:40','部屋でひと休み','電車まで時間があるので、ゆっくり'],
+['13:15','車で出発','笠間パーキングエリアまで約105km、1時間20分',{m:'水戸の宿へ出発'}],
+['14:35','ひと休み　笠間パーキングエリア','栗ソフト600円、常陸秋そばセット1,170円。軽食は20:00まで。20分',{m:'笠間PAで休憩、栗ソフト'}],
+['14:55','車で出発','水戸の宿まで約32km、30分'],
+['15:25','水戸の宿に着く','駐車場は先着順で4台だけ、高さ2.5mまで。先にフロントで聞き、満車なら近くの提携駐車場へ。車はここまで',{m:'水戸の宿にチェックイン',l:'16:30',w:'17:11の電車に遅れそうです。次は17:35発、17:59発'}],
+['15:45','部屋でひと休み','電車まで時間があるので、ゆっくり'],
 ['16:50','駅へ歩く','大洗鹿島線のきっぷを買う。大洗まで大人420円'],
 ['17:11','電車で大洗へ','17:27に着く。次は17:35発、17:59発',{m:'電車で大洗へ',l:'17:11',w:'17:11発に間に合いません。次は17:35発、17:59発'}],
 ['17:27','大洗駅に着く','潮騒の湯まで、タクシーで約5分'],
@@ -325,9 +325,9 @@ $('go').onclick=start;list(S.slice(0,15).map(s=>[s,null]));draw();
 let ht=null;const un=()=>{clearTimeout(ht);ht=null;$('lb').textContent='2秒押し続けると解除'};$('pk').onclick=()=>{$('lk').hidden=false;scrollTo(0,0);document.body.style.overflow='hidden';$('lb').focus()};
 for(const e of['pointerup','pointercancel','pointerleave'])$('lb').addEventListener(e,un);$('lb').addEventListener('pointerdown',()=>{$('lb').textContent='そのまま…';ht=setTimeout(()=>{un();$('lk').hidden=true;document.body.style.overflow='';$('pk').focus()},2000)});$('lb').addEventListener('contextmenu',e=>e.preventDefault());
 try{if(sessionStorage.getItem('on'))start()}catch{}
-const KOE=21,KOEV='96c6f5b6';
+const KOE=21,KOEV='d8155010';
 // 車のナビ：曲がる所を、このページの声で前もって言う。道は走り出した場所から引き、それたら引き直す
-const KT=[['daibutsu','牛久大仏',35.9816,140.2195],['joso','道の駅常総',36.0838,139.9853],['nikko','日光東照宮（近くの駐車場）',36.75675,139.6011],['kawaji','川治温泉',36.8845,139.7037],['kamiiso','大洗（神磯の鳥居のそば）',36.3155,140.5895],['aqua','アクアワールド大洗',36.3335,140.5937],['onade','おなで石（川治温泉）',36.895607,139.710022],['ryuo','龍王峡の駐車場',36.86049,139.71957],['eki','道の駅日光（日光市今市）',36.72473,139.68798],['mito','水戸駅',36.3706,140.476],['kairaku','偕楽園',36.3745,140.4525],['kasama','笠間（芸術の森公園）',36.3707,140.2636],['narita','成田 寺台（車を返す町）',35.7867,140.3302]];
+const KT=[['daibutsu','牛久大仏',35.9816,140.2195],['joso','道の駅常総',36.0838,139.9853],['nikko','日光東照宮（近くの駐車場）',36.75675,139.6011],['kawaji','川治温泉',36.8845,139.7037],['kamiiso','大洗（神磯の鳥居のそば）',36.3155,140.5895],['aqua','アクアワールド大洗',36.3335,140.5937],['mito','水戸駅',36.3706,140.476],['onade','おなで石（川治温泉）',36.895607,139.710022],['ryuo','龍王峡の駐車場',36.86049,139.71957],['eki','道の駅日光（日光市今市）',36.72473,139.68798],['yado','水戸の宿（水戸駅の南口側）',36.368504,140.476471],['kairaku','偕楽園',36.3745,140.4525],['kasama','笠間（芸術の森公園）',36.3707,140.2636],['narita','成田 寺台（車を返す町）',35.7867,140.3302]];
 let car=false,CD=null,CR=null,cBusy=false,cAsk=0,cOff=0,cAt=0,cI=0,cSaid={},cLost=false,cEnd=false,cSt0=0,cRest=0,cM=null,cln=null,cBig='',cSub='',cTell='',CJ=null,cHalf={},cWild=0,cWx='',cPast=-1,cSay1=0,cNew=0;
 const JP=/[ぁ-んァ-ヶ一-龠]/,ROAD={E51:'東関東道',C4:'圏央道',E4:'東北道',E81:'日光宇都宮道路',E65:'新空港自動車道',E50:'北関東道',E6:'常磐道',E14:'京葉道路'};
 // 声：曲がる案内はすぐ、町の話は間があるときだけ
@@ -422,11 +422,11 @@ const BR=[[/セブン.?イレブン/,'セブンイレブン'],[/ファミリー�
 function cNearSay(){if(!good()||!POI){vSay('位置を調べています。少し待ってから、もう一度押してください。',2);return}const h=face(),L=pick1().filter(x=>'mgcfvo'.includes(x[0]));if(!L.length){vSay('近くの情報は、まだ取れていません。',2);return}
  vSay('近くの案内です。'+L.slice(0,5).map(([k,x,d])=>{const n=x.n||'',b=k==='m'?cNm(n):(BR.find(y=>y[0].test(n))||[])[1]||(k==='v'||k==='o'?cNm(n):''),w=h==null?'':WY[Math.round(((brg(fix,x)-h+360)%360)/45)%8];return`${CT[k]}は、${b&&(!PKG['koe-navi.bin']||vCut(b+'。'))?b+'。':''}${w}${cM2(d)}。`}).join('')+'距離は直線です。くわしくは、画面で見られます。',2)}
 let cQuiet=false,cLate=null;function cStory(o,gap){cLate=o;if($('kt').checked&&/^(town|pref)$/.test(o.kind)){vSay(`ドット、いま${o.title}に入りました。案内をお願いします。`,0,2e4);return}let t=o.text;const L=t.match(/[^。]+。?/g)||[t];let s='';for(const x of L){if((s+x).length/6.5>gap-6&&s)break;s+=x}vSay(s,0,2e4)}
-function cArrive(){cEnd=true;const k=CD.k,n=CD.n.replace(/（.*/,'');vSay(`${n}のそばに着きました。入口は、標識で確かめてください。${k==='nikko'?'車を止めたら、東照宮の案内を、このページで始められます。':k==='onade'?'なでながら、願いごとをする石です。':k==='ryuo'?'滝へは、長い階段を降ります。凍っていたら、降りるのはやめましょう。':k==='mito'&&TD()==='2026/12/29'?'宿に車を止めたら、今日の運転は終わりです。このあとは電車で大洗へ。車は、置いていきましょう。':'お疲れさまでした。'}`,2);car=false;KA?.pause();document.body.classList.remove('kuruma');const j=KT.findIndex(x=>x[0]===k);if(KT[j+1])$('kd').value=KT[j+1][0];try{sessionStorage.removeItem('car')}catch{}cShow()}
+function cArrive(){cEnd=true;const k=CD.k,n=CD.n.replace(/（.*/,'');vSay(`${n}のそばに着きました。入口は、標識で確かめてください。${k==='nikko'?'車を止めたら、東照宮の案内を、このページで始められます。':k==='onade'?'なでながら、願いごとをする石です。':k==='ryuo'?'滝へは、長い階段を降ります。凍っていたら、降りるのはやめましょう。':k==='yado'?'駐車場は、先にフロントで聞いてください。宿に車を止めたら、今日の運転は終わりです。このあとは電車で大洗へ。車は、置いていきましょう。':'お疲れさまでした。'}`,2);car=false;KA?.pause();document.body.classList.remove('kuruma');const j=KT.findIndex(x=>x[0]===k);if(KT[j+1])$('kd').value=KT[j+1][0];try{sessionStorage.removeItem('car')}catch{}cShow()}
 function cShow(){cMsGo();const gd=good()&&!cStale()||cEs,m=car&&cNext(),l=car&&CR?CR.T-cAt:0;$('kb').hidden=!car&&!cEnd;$('ka').textContent=!car?'':cLost?'?':cOff>2?'↻':m?m.a:'↑';$('kl').textContent=!car?(cEnd?'着きました':''):!gd?'位置を待っています':!CR?'道を調べています':cOff>2?'道を引き直しています':(cEs?'推測 ':'')+(m?km(Math.max(10,m.at-cAt)):'道なり');$('kw').textContent=car&&CR&&gd&&m?m.t:cEnd?'おつかれさまでした':'';$('kr').textContent=car&&CR?`残り ${km(l)}　${cClock(cLeft(CR,cAt))}ごろ着く見こみ${CR.old?'（保存した道）':''}`:'';$('kc').textContent=cTell;$('ks').hidden=car;$('kx').hidden=!car;
  $('kv').hidden=vo.ok!==false;if(mp){if(cln&&cln.R!==CR){cln.remove();cln=null}if(CR&&!cln){cln=L.polyline(CR.P.map(q=>[q.la,q.lo]),{color:'#1769e0',weight:8,opacity:.75}).addTo(mp);cln.R=CR}}}
 for(const x of KT)$('kd').append(new Option(x[1],x[0]));
-{const d=TD(),t=NOW();$('kd').value=d<'2026/12/28'||d==='2026/12/28'?t<565?'daibutsu':t<660?'joso':t<840?'nikko':'kawaji':d==='2026/12/29'?t<675?'onade':t<705?'ryuo':t<780?'eki':'mito':d==='2026/12/30'?t<660?'kairaku':t<840?'kasama':'narita':'joso';try{const s=sessionStorage.getItem('car');if(s){$('kd').value=s;$('kb').hidden=false;$('kl').textContent='ナビは止まっています';$('kw').textContent='下のボタンで再開します'}}catch{}}
+{const d=TD(),t=NOW();$('kd').value=d<'2026/12/28'||d==='2026/12/28'?t<565?'daibutsu':t<660?'joso':t<840?'nikko':'kawaji':d==='2026/12/29'?t<675?'onade':t<705?'ryuo':t<750?'eki':'yado':d==='2026/12/30'?t<660?'kairaku':t<840?'kasama':'narita':'joso';try{const s=sessionStorage.getItem('car');if(s){$('kd').value=s;$('kb').hidden=false;$('kl').textContent='ナビは止まっています';$('kw').textContent='下のボタンで再開します'}}catch{}}
 $('ks').onclick=cStart;$('kx').onclick=()=>cStop('ナビを終わります。');$('ko').onclick=()=>{const t=cTell;if(t)vSay(t,2)};
 $('kn').onclick=()=>{if(!car||!CR){vSay('ナビは、まだ始まっていません。',2);return}const m=cNext();vSay(`${m?cM2(m.at-cAt)+'先、'+m.t:'目的地まで、道なりです。'}目的地まで、あと、${cM2(CR.T-cAt)}。着くのは、${cClock(cLeft(CR,cAt))}ごろの見こみです。`,2)};
 $('kq').onclick=()=>{cQuiet=!cQuiet;if(cQuiet&&vo.now&&vo.now.p===0)vStop();$('kq').textContent=cQuiet?'町の話をもう一度流す':'町の話を休む';$('kq').setAttribute('aria-pressed',cQuiet)};
