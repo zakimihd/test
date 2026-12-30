@@ -319,7 +319,7 @@ $('go').onclick=start;list(S.slice(0,15).map(s=>[s,null]));draw();
 let ht=null;const un=()=>{clearTimeout(ht);ht=null;$('lb').textContent='2秒押し続けると解除'};$('pk').onclick=()=>{$('lk').hidden=false;scrollTo(0,0);document.body.style.overflow='hidden';$('lb').focus()};
 for(const e of['pointerup','pointercancel','pointerleave'])$('lb').addEventListener(e,un);$('lb').addEventListener('pointerdown',()=>{$('lb').textContent='そのまま…';ht=setTimeout(()=>{un();$('lk').hidden=true;document.body.style.overflow='';$('pk').focus()},2000)});$('lb').addEventListener('contextmenu',e=>e.preventDefault());
 try{if(sessionStorage.getItem('on'))start()}catch{}
-const KOE=21,KOEV='e93ae3d6';
+const KOE=22,KOEV='41901a1d';
 // 車のナビ：曲がる所を、このページの声で前もって言う。道は走り出した場所から引き、それたら引き直す
 const KT=[['daibutsu','牛久大仏',35.9816,140.2195],['joso','道の駅常総',36.0838,139.9853],['nikko','日光東照宮（近くの駐車場）',36.75675,139.6011],['kawaji','川治温泉',36.8845,139.7037],['kamiiso','大洗（神磯の鳥居のそば）',36.3155,140.5895],['aqua','アクアワールド大洗',36.3335,140.5937],['mito','水戸駅',36.3706,140.476],['onade','おなで石（川治温泉）',36.895607,139.710022],['ryuo','龍王峡の駐車場',36.86049,139.71957],['eki','道の駅日光（日光市今市）',36.72473,139.68798],['yado','水戸の宿（水戸駅の南口側）',36.368504,140.476471],['kairaku','偕楽園',36.3745,140.4525],['kasama','笠間（芸術の森公園）',36.3707,140.2636],['inari','笠間稲荷神社の駐車場',36.385488,140.2533],['mkasa','道の駅かさま',36.35607,140.27412],['sakana','道の駅日立おさかなセンター',36.4921639,140.6148213],['shoka','焼肉 庄花亭（神栖）',35.800648,140.750015],['inubo','犬吠埼灯台',35.7079,140.8687],['narita','成田 寺台（車を返す町）',35.7867,140.3302]];
 let car=false,CD=null,CR=null,cBusy=false,cAsk=0,cOff=0,cAt=0,cI=0,cSaid={},cLost=false,cEnd=false,cSt0=0,cRest=0,cM=null,cln=null,cBig='',cSub='',cTell='',CJ=null,cHalf={},cWild=0,cWx='',cPast=-1,cSay1=0,cNew=0;
